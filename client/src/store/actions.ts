@@ -29,6 +29,10 @@ export {
   unselectBoxToBrowse,
   selectCellToBrowse,
   unselectCellToBrowse,
+  selectOutsideWineToBrowse,
+  unselectOutsideWineToBrowse,
+  selectOutsideBoxToBrowse,
+  unselectOutsideBoxToBrowse,
 } from './browse/browse.actions';
 export {
   addToFavorite,

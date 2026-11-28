@@ -4,6 +4,7 @@ import styled from 'styled-components';
 import BoxesSelector from './Boxes/BoxesSelector';
 import CellSelector from './Cell/CellSelector';
 import WineWizard from './WineWizard';
+import OutsideBottlesSelector from './Outside/OutsideBottlesSelector';
 import { Card, Hint, Section, SectionTitle } from '@/components/Toolkit';
 import { RootState } from '@/store';
 
@@ -48,17 +49,24 @@ export const Browse = () => {
   const cellId = useSelector((state: RootState) => state.browse.cellId);
   const hasBox = boxId !== undefined && boxId !== null;
   const hasCell = cellId !== undefined && cellId !== null;
+  const outsideBox = useSelector(
+    (state: RootState) => !!state.browse.outsideBox,
+  );
+  const outsideWineId = useSelector(
+    (state: RootState) => state.browse.outsideWineId,
+  );
+  const hasOutsideWine = outsideWineId !== undefined;
   const detailsRef = useRef<React.ComponentRef<'section'>>(null);
 
   // On small screens the chosen box appears below the fold: bring it into view.
   useEffect(() => {
-    if (hasBox) {
+    if (hasBox || outsideBox) {
       detailsRef.current?.scrollIntoView({
         behavior: 'smooth',
         block: 'nearest',
       });
     }
-  }, [boxId, hasBox]);
+  }, [boxId, hasBox, outsideBox]);
 
   return (
     <div>
@@ -81,6 +89,25 @@ export const Browse = () => {
           <Details>
             <BoxCard>
               <CellSelector />
+            </BoxCard>
+            <WineWizard />
+          </Details>
+        </Section>
+      )}
+
+      {outsideBox && (
+        <Section ref={detailsRef}>
+          <SectionTitle>
+            <Step>2</Step>Choisis une bouteille
+          </SectionTitle>
+          <Hint>
+            {hasOutsideWine
+              ? 'Voilà le vin de la bouteille en bleu.'
+              : 'Ces bouteilles sont rangées hors des casiers. Touche une bouteille pour savoir quel vin c’est.'}
+          </Hint>
+          <Details>
+            <BoxCard>
+              <OutsideBottlesSelector />
             </BoxCard>
             <WineWizard />
           </Details>

@@ -39,6 +39,10 @@ export {
   unselectBoxToBrowse,
   selectCellToBrowse,
   unselectCellToBrowse,
+  selectOutsideWineToBrowse,
+  unselectOutsideWineToBrowse,
+  selectOutsideBoxToBrowse,
+  unselectOutsideBoxToBrowse,
   createWineFamily,
   syncUrlParams,
   setRemoveCount,
@@ -72,6 +76,7 @@ export {
   isBoxBrowsed,
   isBoxBrowseable,
   getBrowsedWine,
+  getOutsideWines,
   getFiltersCount,
 } from './selectors';
 

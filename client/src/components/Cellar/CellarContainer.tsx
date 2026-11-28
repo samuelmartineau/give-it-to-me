@@ -98,15 +98,17 @@ type Props = {
   children: React.ReactNode;
   /** Small inline version (inside a wine card): no frame, legend or scroll. */
   compact?: boolean;
+  /** Canvas height added under the cellar plan, e.g. for the outside zone. */
+  extraHeight?: number;
 };
 
-const CellarContainer = ({ children, compact }: Props) => {
+const CellarContainer = ({ children, compact, extraHeight = 0 }: Props) => {
   return (
     <Wrapper $compact={compact}>
       <Scroller $compact={compact}>
         <svg
           data-e2e="cellar"
-          viewBox={`0 0 ${CANVAS_WIDTH} ${CANVAS_HEIGHT}`}
+          viewBox={`0 0 ${CANVAS_WIDTH} ${CANVAS_HEIGHT + extraHeight}`}
           role="img"
           aria-label="Plan de la cave"
         >
