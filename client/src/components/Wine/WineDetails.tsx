@@ -4,24 +4,57 @@ import styled from 'styled-components';
 import config from '~/config';
 import { RootState } from '@/store';
 import { WineEnhanced } from '@/Cellar.type';
-const { BOTTLE_TYPES } = config.bottleTypes;
 
-const { WINE_TYPES, WINE_CATEGORIES } = config.wineTypes;
+const { WINE_CATEGORIES } = config.wineTypes;
 
-const Wrapper = styled.div``;
+const Wrapper = styled.div`
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  color: ${({ theme }) => theme.colors.text};
+`;
 
-const Text = styled.div<{ wine: WineEnhanced }>`
-  font-size: 1.1rem;
-  line-height: 1.5;
+const Label = styled.div`
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: ${({ theme }) => theme.colors.textMuted};
+`;
+
+const Family = styled.div`
+  font-size: 1.3rem;
+  font-weight: 700;
+  line-height: 1.2;
+  text-transform: capitalize;
+`;
+
+const Tags = styled.div`
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+`;
+
+const Tag = styled.span<{ strong?: boolean }>`
+  display: inline-block;
+  padding: 3px 12px;
+  border-radius: 999px;
+  font-size: 1rem;
+  font-weight: 700;
+  ${({ theme, strong }) =>
+    strong
+      ? `background: ${theme.colors.primary}; color: ${theme.colors.onPrimary};`
+      : `background: ${theme.colors.primaryVarient}; color: ${theme.colors.primaryDark};`}
+`;
+
+const Info = styled.div`
+  font-size: 1rem;
+  line-height: 1.4;
   color: ${({ theme }) => theme.colors.textMuted};
 
-  & + & {
-    margin-top: 8px;
+  & strong {
+    color: ${({ theme }) => theme.colors.text};
   }
-`;
-const Highlight = styled.span<{ wine: WineEnhanced }>`
-  font-weight: 700;
-  color: ${({ theme }) => theme.colors.text};
 `;
 
 type RawProps = { wine: WineEnhanced; className?: string };
@@ -29,33 +62,30 @@ type RawProps = { wine: WineEnhanced; className?: string };
 type Props = RawProps & PropsFromRedux;
 
 const WineDetails: FC<Props> = ({ wine, wineFamily, className }) => {
-  const type = WINE_TYPES[wine.wineType];
-  const category = WINE_CATEGORIES[wine.wineCategory];
+  const category =
+    wine.wineCategory !== 'REGULAR'
+      ? WINE_CATEGORIES[wine.wineCategory]?.label
+      : undefined;
+
   return (
     <Wrapper className={className}>
-      <Text wine={wine}>
-        Il reste{' '}
-        <Highlight wine={wine}>
-          {wine.bottlesCount} {BOTTLE_TYPES[wine.bottleType].label}
-          {wine.bottlesCount > 1 && 's'}
-        </Highlight>{' '}
-        de{' '}
-        <Highlight wine={wine}>
-          {type.label} {wine.wineCategory !== 'REGULAR' && category.label}
-        </Highlight>{' '}
-        de <Highlight wine={wine}>{wine.year}</Highlight> avec une appellation{' '}
-        <Highlight wine={wine}>{wineFamily.name.toLowerCase()}</Highlight>{' '}
-        {wine.source && (
-          <>
-            provenant de <Highlight wine={wine}>{wine.source}</Highlight>
-          </>
-        )}
-      </Text>
-      {!wine.isInBoxes && (
-        <Text wine={wine}>
-          Ce vin est hors des casiers, voici sa position:{' '}
-          <Highlight wine={wine}>{wine.positionComment}</Highlight>
-        </Text>
+      <div>
+        <Label>Appellation</Label>
+        <Family>{wineFamily?.name.toLowerCase()}</Family>
+      </div>
+      <Tags>
+        <Tag strong>{wine.year}</Tag>
+        {category && <Tag>{category}</Tag>}
+      </Tags>
+      {wine.source && (
+        <Info>
+          Provenance : <strong>{wine.source}</strong>
+        </Info>
+      )}
+      {!wine.isInBoxes && wine.positionComment && (
+        <Info>
+          Hors des casiers : <strong>{wine.positionComment}</strong>
+        </Info>
       )}
     </Wrapper>
   );
