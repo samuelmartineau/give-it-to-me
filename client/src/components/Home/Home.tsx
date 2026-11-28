@@ -1,5 +1,5 @@
 import React, { FC } from 'react';
-import { connect, ConnectedProps } from 'react-redux';
+import { connect, ConnectedProps, useSelector } from 'react-redux';
 import styled from 'styled-components';
 import { Link } from '@tanstack/react-router';
 import AddIcon from '@mui/icons-material/AddCircleRounded';
@@ -9,9 +9,12 @@ import CellarContainer from '@/components/Cellar/CellarContainer';
 import CellarBoxes from '@/components/Cellar/CellarBoxes';
 import CellarBottles from '@/components/Cellar/CellarBottles';
 import CellarBox from '@/components/Cellar/CellarBox';
+import CellarOutsideZone, {
+  getOutsideZoneExtraHeight,
+} from '@/components/Cellar/Outside/CellarOutsideZone';
 import { Card, Section, SectionTitle } from '@/components/Toolkit';
 import { YearsChart } from './YearsChart';
-import { RootState } from '@/store';
+import { getOutsideWines, RootState } from '@/store';
 import { Transactions } from '../Transaction/Transactions';
 
 const Greeting = styled.p`
@@ -128,6 +131,7 @@ const ActionLink = styled(Link)<{ $primary?: boolean }>`
 type Props = PropsFromRedux;
 
 const Home: FC<Props> = ({ wines, favoritesCount }) => {
+  const outsideWines = useSelector(getOutsideWines);
   const bottlesCount = wines.reduce((acc, wine) => acc + wine.bottlesCount, 0);
   const owner = import.meta.env.GITM_OWNER;
 
@@ -166,11 +170,12 @@ const Home: FC<Props> = ({ wines, favoritesCount }) => {
 
       <Section>
         <SectionTitle>Ma cave</SectionTitle>
-        <CellarContainer>
+        <CellarContainer extraHeight={getOutsideZoneExtraHeight(outsideWines)}>
           <CellarBoxes>
             {(boxId) => <CellarBox key={boxId} boxId={boxId} />}
           </CellarBoxes>
           <CellarBottles />
+          <CellarOutsideZone wines={outsideWines} />
         </CellarContainer>
       </Section>
 
