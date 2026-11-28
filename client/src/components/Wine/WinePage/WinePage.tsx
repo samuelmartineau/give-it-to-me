@@ -66,7 +66,7 @@ const WinePage: React.FC<WinePageProps> = ({ wine }) => {
         </a>
         <div>
           <Badge style={{ background: wineColor, color: textColor }}>
-            {WINE_TYPES[wine.wineType].label} · {wine.year}
+            {WINE_TYPES[wine.wineType].label}
           </Badge>
           <WineDetails wine={enhanceWine(wine)} />
         </div>
