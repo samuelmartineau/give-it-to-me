@@ -41,6 +41,8 @@ export {
   unselectCellToBrowse,
   selectOutsideWineToBrowse,
   unselectOutsideWineToBrowse,
+  selectOutsideBoxToBrowse,
+  unselectOutsideBoxToBrowse,
   createWineFamily,
   syncUrlParams,
   setRemoveCount,

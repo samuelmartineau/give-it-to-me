@@ -4,6 +4,7 @@ import styled from 'styled-components';
 import BoxesSelector from './Boxes/BoxesSelector';
 import CellSelector from './Cell/CellSelector';
 import WineWizard from './WineWizard';
+import OutsideBottlesSelector from './Outside/OutsideBottlesSelector';
 import { Card, Hint, Section, SectionTitle } from '@/components/Toolkit';
 import { RootState } from '@/store';
 
@@ -16,14 +17,6 @@ const Details = styled.div`
   @media (max-width: 760px) {
     grid-template-columns: 1fr;
     justify-items: center;
-  }
-`;
-
-const OutsideDetails = styled.div`
-  max-width: 360px;
-
-  @media (max-width: 760px) {
-    margin: 0 auto;
   }
 `;
 
@@ -56,6 +49,9 @@ export const Browse = () => {
   const cellId = useSelector((state: RootState) => state.browse.cellId);
   const hasBox = boxId !== undefined && boxId !== null;
   const hasCell = cellId !== undefined && cellId !== null;
+  const outsideBox = useSelector(
+    (state: RootState) => !!state.browse.outsideBox,
+  );
   const outsideWineId = useSelector(
     (state: RootState) => state.browse.outsideWineId,
   );
@@ -64,23 +60,20 @@ export const Browse = () => {
 
   // On small screens the chosen box appears below the fold: bring it into view.
   useEffect(() => {
-    if (hasBox || hasOutsideWine) {
+    if (hasBox || outsideBox) {
       detailsRef.current?.scrollIntoView({
         behavior: 'smooth',
         block: 'nearest',
       });
     }
-  }, [boxId, hasBox, outsideWineId, hasOutsideWine]);
+  }, [boxId, hasBox, outsideBox]);
 
   return (
     <div>
       <SectionTitle>
-        <Step>1</Step>Choisis une caisse ou une bouteille
+        <Step>1</Step>Choisis une caisse
       </SectionTitle>
-      <Hint>
-        Touche une caisse où il y a des bouteilles, ou une bouteille rangée hors
-        des caisses.
-      </Hint>
+      <Hint>Touche une caisse où il y a des bouteilles.</Hint>
       <BoxesSelector />
 
       {hasBox && (
@@ -102,15 +95,22 @@ export const Browse = () => {
         </Section>
       )}
 
-      {hasOutsideWine && (
+      {outsideBox && (
         <Section ref={detailsRef}>
           <SectionTitle>
-            <Step>2</Step>Le vin choisi
+            <Step>2</Step>Choisis une bouteille
           </SectionTitle>
-          <Hint>Ce vin est rangé hors des caisses.</Hint>
-          <OutsideDetails>
+          <Hint>
+            {hasOutsideWine
+              ? 'Voilà le vin de la bouteille en bleu.'
+              : 'Ces bouteilles sont rangées hors des casiers. Touche une bouteille pour savoir quel vin c’est.'}
+          </Hint>
+          <Details>
+            <BoxCard>
+              <OutsideBottlesSelector />
+            </BoxCard>
             <WineWizard />
-          </OutsideDetails>
+          </Details>
         </Section>
       )}
     </div>

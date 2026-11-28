@@ -103,8 +103,9 @@ export const isBoxBrowseable = (state: RootState, boxId: number) => {
 };
 
 export const getBrowsedWine = (state: RootState) => {
-  const { boxId, cellId, outsideWineId } = state.browse;
-  if (outsideWineId !== undefined) {
+  const { boxId, cellId, outsideBox, outsideWineId } = state.browse;
+  if (outsideBox) {
+    if (outsideWineId === undefined) return null;
     return getWineById(state, outsideWineId) ?? null;
   }
   if (boxId === undefined || cellId === undefined) return null;
