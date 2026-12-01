@@ -68,6 +68,7 @@ export {
   getAddModel,
   isWineFiltered,
   getWinesFiltered,
+  getSearchResult,
   isWineInBox,
   getWineBottlesAsMap,
   getRemovedBottles,

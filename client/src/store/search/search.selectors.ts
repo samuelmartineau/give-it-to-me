@@ -1,30 +1,22 @@
 import { ArrayKeys } from './utils';
 import { State } from './search.reducer';
+import { Haystack, fuzzyMatch, strictMatch, tokenize } from './textMatch';
+import { WineEnhanced } from '@/Cellar.type';
 
-function nameMatch(filter, name) {
-  return name.toLowerCase().indexOf(filter.toLowerCase()) > -1;
-}
+type WinesState = {
+  all: number[];
+  map: { [id: number]: WineEnhanced };
+};
 
-function hasFiltersSet(filters) {
-  const has = ['wineFamilies', 'wineTypes', 'wineCategories'].some(
-    (key) => filters[key].length > 0
-  );
-  return (
-    has ||
-    !!filters.minYear ||
-    !!filters.maxYear ||
-    !!filters.name ||
-    filters.favorites ||
-    filters.outsideBoxes
-  );
-}
+export type SearchIndex = { [wineId: number]: Haystack };
 
-const isWineMatch = (state, filters, wineId) => {
-  const filtersSet = hasFiltersSet(filters);
-  if (!filtersSet) {
-    return true;
-  }
-  const wine = state.map[wineId];
+export type SearchResult = {
+  wineIds: number[];
+  // True when nothing matched exactly and typo-tolerant results are shown.
+  approximate: boolean;
+};
+
+const matchesFilters = (wine: WineEnhanced, filters: State) => {
   if (filters.favorites && !wine.isFavorite) {
     return false;
   }
@@ -33,20 +25,20 @@ const isWineMatch = (state, filters, wineId) => {
   }
   if (
     filters.wineCategories.length &&
-    !filters.wineCategories.includes(wine.wineCategory)
+    !(filters.wineCategories as string[]).includes(wine.wineCategory)
   ) {
     return false;
   }
-  if (filters.wineTypes.length && !filters.wineTypes.includes(wine.wineType)) {
+  if (
+    filters.wineTypes.length &&
+    !(filters.wineTypes as string[]).includes(wine.wineType)
+  ) {
     return false;
   }
   if (filters.minYear && wine.year < filters.minYear) {
     return false;
   }
   if (filters.maxYear && wine.year > filters.maxYear) {
-    return false;
-  }
-  if (filters.name && !nameMatch(filters.name, wine.name)) {
     return false;
   }
   if (
@@ -58,12 +50,30 @@ const isWineMatch = (state, filters, wineId) => {
   return true;
 };
 
-export const getWinesFiltered = (state, filters) => {
-  return state.all.filter((wineId) => isWineMatch(state, filters, wineId));
-};
-export const isWineFiltered = (state, selectedWines, wineId) => {
-  const index = selectedWines.indexOf(wineId);
-  return index > -1 && index < state.hitsDisplayed;
+export const searchWines = (
+  wines: WinesState,
+  index: SearchIndex,
+  filters: State,
+): SearchResult => {
+  const candidates = wines.all.filter((wineId) =>
+    matchesFilters(wines.map[wineId], filters),
+  );
+  const tokens = tokenize(filters.name);
+  if (!tokens.length) {
+    return { wineIds: candidates, approximate: false };
+  }
+
+  const exact = candidates.filter(
+    (wineId) => index[wineId] && strictMatch(tokens, index[wineId]),
+  );
+  if (exact.length) {
+    return { wineIds: exact, approximate: false };
+  }
+
+  const approximate = candidates.filter(
+    (wineId) => index[wineId] && fuzzyMatch(tokens, index[wineId]),
+  );
+  return { wineIds: approximate, approximate: approximate.length > 0 };
 };
 
 export const getFiltersCount = (state: State) => {

@@ -14,27 +14,12 @@ type Props = {
   children: (wine: WineEnhanced) => React.ReactElement;
 } & PropsFromRedux;
 
-class FilteredWine extends React.Component<Props> {
-  state = {
-    cachedComp: null,
-  };
-  componentDidMount() {
-    this.setState({
-      cachedComp: (
-        <WineCardStyled wine={this.props.wine}>
-          {this.props.children}
-        </WineCardStyled>
-      ),
-    });
+const FilteredWine: React.FC<Props> = ({ isFiltered, wine, children }) => {
+  if (!isFiltered) {
+    return null;
   }
-  render() {
-    const { isFiltered } = this.props;
-    if (!isFiltered) {
-      return null;
-    }
-    return this.state.cachedComp;
-  }
-}
+  return <WineCardStyled wine={wine}>{children}</WineCardStyled>;
+};
 
 const connector = connect(
   (state: RootState, { wineId }: { wineId: number }) => ({
