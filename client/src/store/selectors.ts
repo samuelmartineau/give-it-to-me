@@ -3,6 +3,7 @@ import * as wines from './wines/wines.selectors';
 import * as bottles from './bottles/bottles.selectors';
 import * as adding from './adding/adding.selectors';
 import * as search from './search/search.selectors';
+import { buildHaystack } from './search/textMatch';
 import * as remove from './remove/remove.selectors';
 import * as browse from './browse/browse.selectors';
 import { getBoxCells } from '../components/Cellar/utils';
@@ -48,13 +49,45 @@ export const isCellSelectable = (
   const cellIds = getCellsUsedInBox(state, boxId);
   return !alreadySelected && !cellIds.includes(cellId);
 };
-export const isWineFiltered = (state: RootState, wineId: number) => {
-  const wines = getWinesFiltered(state);
-  return search.isWineFiltered(state.search, wines, wineId);
-};
+const getSearchIndex = createSelector(
+  [
+    (state: RootState) => state.wines,
+    (state: RootState) => state.wineFamilies.map,
+  ],
+  (wines, families): search.SearchIndex =>
+    wines.all.reduce((acc, wineId) => {
+      const wine = wines.map[wineId];
+      acc[wineId] = buildHaystack(
+        wine.name,
+        families[wine.wineFamily]?.name,
+        wine.year,
+        wine.source,
+      );
+      return acc;
+    }, {} as search.SearchIndex),
+);
+
+export const getSearchResult = createSelector(
+  [
+    (state: RootState) => state.wines,
+    getSearchIndex,
+    (state: RootState) => state.search,
+  ],
+  (wines, index, filters) => search.searchWines(wines, index, filters),
+);
 
 export const getWinesFiltered = (state: RootState) =>
-  search.getWinesFiltered(state.wines, state.search);
+  getSearchResult(state).wineIds;
+
+const getFilteredPositions = createSelector(
+  [getWinesFiltered],
+  (wineIds) => new Map(wineIds.map((wineId, position) => [wineId, position])),
+);
+
+export const isWineFiltered = (state: RootState, wineId: number) => {
+  const position = getFilteredPositions(state).get(wineId);
+  return position !== undefined && position < state.search.hitsDisplayed;
+};
 export const getFiltersCount = (state: RootState) =>
   search.getFiltersCount(state.search);
 

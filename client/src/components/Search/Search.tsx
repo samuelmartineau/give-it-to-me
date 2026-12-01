@@ -6,7 +6,7 @@ import SearchIcon from '@mui/icons-material/SearchRounded';
 import WinesList from './WinesList';
 import {
   syncUrlParams,
-  getWinesFiltered,
+  getSearchResult,
   updateInputFilter,
   RootState,
 } from '@/store';
@@ -48,12 +48,16 @@ const Count = styled.h2`
   font-size: 1.4rem;
 `;
 
+const Hint = styled.p`
+  margin: 0 0 16px;
+  color: ${({ theme }) => theme.colors.textMuted};
+`;
+
 export const Search: React.FC = () => {
   const dispatch = useDispatch();
   const navigate = useNavigate({ from: '/search' });
-  const count = useSelector(
-    (state: RootState) => getWinesFiltered(state).length,
-  );
+  const { wineIds, approximate } = useSelector(getSearchResult);
+  const count = wineIds.length;
   const name = useSelector((state: RootState) => state.search.name);
   const searchParams = useSearch({ from: '/search' });
 
@@ -81,8 +85,8 @@ export const Search: React.FC = () => {
             type="search"
             value={name ?? ''}
             onChange={onNameChange}
-            placeholder="Nom du vin"
-            aria-label="Rechercher un vin par son nom"
+            placeholder="Nom, appellation, millésime…"
+            aria-label="Rechercher un vin par nom, appellation ou millésime"
           />
         </SearchBox>
         <SearchFiltersButton />
@@ -91,6 +95,12 @@ export const Search: React.FC = () => {
       <Count>
         {count} vin{count > 1 && 's'} trouvé{count > 1 && 's'}
       </Count>
+      {approximate && (
+        <Hint>
+          Aucun résultat exact pour « {name} », voici les vins qui s’en
+          rapprochent.
+        </Hint>
+      )}
       <WinesList />
       <EmptyResults />
     </div>

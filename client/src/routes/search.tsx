@@ -10,6 +10,8 @@ const searchSchema = z.object({
   wineTypes: z.array(z.string()).optional(),
   favorites: z.boolean().optional(),
   outsideBoxes: z.boolean().optional(),
+  minYear: z.number().int().optional().catch(undefined),
+  maxYear: z.number().int().optional().catch(undefined),
   name: z.string().optional()
 });
 
