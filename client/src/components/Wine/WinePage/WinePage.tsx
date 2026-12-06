@@ -3,6 +3,7 @@ import config from '~/config';
 import tinycolor from 'tinycolor2';
 
 import WineDetails from '../WineDetails';
+import WinePairing from '../WinePairing';
 import { WineAndBottles } from '@/Cellar.type';
 import CellarContainer from '@/components/Cellar/CellarContainer';
 import CellarBoxes from '@/components/Cellar/CellarBoxes';
@@ -71,6 +72,8 @@ const WinePage: React.FC<WinePageProps> = ({ wine }) => {
           <WineDetails wine={enhanceWine(wine)} />
         </div>
       </Header>
+
+      {wine.pairing && <WinePairing pairing={wine.pairing} />}
 
       {!!wine.isInBoxes && (
         <Section>

@@ -3,6 +3,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import sqlite3 from 'sqlite3';
 import { enhanceDB } from '../src/utils/enhanceDB.js';
+import { ensureSchema } from '../src/queue/schema.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -16,7 +17,8 @@ async function getFreshDB() {
   const client = sqlite3.verbose();
   const db = new client.Database(':memory:');
   const enhancedDB = enhanceDB(db);
-  await enhancedDB.exec(databaseScript);
+  await enhancedDB.execAsync(databaseScript);
+  await ensureSchema(enhancedDB);
   return enhancedDB;
 }
 

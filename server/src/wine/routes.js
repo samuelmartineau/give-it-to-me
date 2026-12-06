@@ -6,7 +6,7 @@ import { wineServices } from './services.js';
 import { picturesServices } from '../pictures/services.js';
 import logger from '../utils/logger.js';
 
-function wineRoutes(db, updateClients, SERVER_VARIABLES) {
+function wineRoutes(db, updateClients, SERVER_VARIABLES, onWineAdded) {
   const router = express.Router();
 
   const { getCellar, addWine, removeOutsideBottles, getWineById } =
@@ -33,8 +33,14 @@ function wineRoutes(db, updateClients, SERVER_VARIABLES) {
         ...fileUploaded,
       };
       try {
-        await addWine(computeWineData);
+        const newWine = await addWine(computeWineData);
         updateClients();
+        if (newWine && onWineAdded) {
+          // Enrichment runs in the background: never fail the request for it.
+          Promise.resolve(onWineAdded(newWine.id)).catch((error) =>
+            logger.error(error.stack),
+          );
+        }
         res.status(200).json({ message: 'Vin ajouté avec succés' });
       } catch (error) {
         logger.error(error.stack);

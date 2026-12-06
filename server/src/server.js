@@ -10,6 +10,8 @@ import logger from './utils/logger.js';
 import { getDB } from './utils/db.js';
 import app from './app.js';
 import { updateDispatcher } from './updateDispatcher.js';
+import { ensureSchema } from './queue/schema.js';
+import { setupPairing } from './pairing/setup.js';
 const PORT = process.env.GITM_SERVER_PORT || 3000;
 
 const SERVER_VARIABLES = {
@@ -20,6 +22,8 @@ const db = getDB({
   filename: process.env.GITM_DB_FILE,
   showLogs: !process.env.NODE_ENV,
 });
+
+await ensureSchema(db);
 
 const permFolderPath = path.join(
   SERVER_VARIABLES.FILE_DIRECTORY,
@@ -40,7 +44,9 @@ const serverHttp = createServer(server);
 
 const { updateClients } = updateDispatcher(serverHttp, db);
 
-app(server, db, updateClients, SERVER_VARIABLES);
+const { onWineAdded } = setupPairing(db, updateClients);
+
+app(server, db, updateClients, SERVER_VARIABLES, { onWineAdded });
 
 serverHttp.listen(PORT, () => {
   logger.info(`🚀  Server started on http://localhost:${PORT}`);

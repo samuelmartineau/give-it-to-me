@@ -22,6 +22,17 @@ export type WineType = {
   count: number;
   created_at: Date;
   bottlesCount: number;
+  pairing?: WinePairingType;
+};
+
+export type WinePairingType = {
+  summary: string;
+  dishes: string[];
+  cheeses: string[];
+  avoid: string[];
+  servingTemperature: string;
+  drinkFrom: number | null;
+  drinkUntil: number | null;
 };
 
 export type WineEnhanced = WineType & { bottleIds: number[] };
