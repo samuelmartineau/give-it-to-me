@@ -12,6 +12,8 @@ import { wineServices } from '../wine/services.js';
 import { wineFamilyServices } from '../wineFamily/services.js';
 import { queueServices } from '../queue/queue.js';
 import { geminiProvider } from './gemini.js';
+import { claudeProvider } from './claude.js';
+import { createProvider } from './setup.js';
 import {
   PAIRING_JOB,
   normalizePairing,
@@ -199,5 +201,55 @@ describe('Gemini provider', () => {
     await expect(provider.generatePairing({ name: 'x' })).rejects.toThrow(
       'Gemini API 429',
     );
+  });
+});
+
+describe('Claude provider', () => {
+  it('asks for structured JSON and parses the answer', async () => {
+    const create = jest.fn(async () => ({
+      stop_reason: 'end_turn',
+      content: [{ type: 'text', text: JSON.stringify(PAIRING) }],
+    }));
+    const provider = claudeProvider({
+      model: 'claude-test',
+      client: { messages: { create } },
+    });
+
+    const result = await provider.generatePairing({
+      name: 'Château test',
+      appellation: 'Saint-Julien',
+      type: 'rouge',
+      year: 2015,
+    });
+
+    expect(result).toEqual(PAIRING);
+    const params = create.mock.calls[0][0];
+    expect(params.model).toEqual('claude-test');
+    expect(params.output_config.format.type).toEqual('json_schema');
+    expect(params.messages[0].content).toContain('Saint-Julien');
+  });
+
+  it('throws when the answer is cut short so the job is retried', async () => {
+    const provider = claudeProvider({
+      client: {
+        messages: {
+          create: async () => ({ stop_reason: 'max_tokens', content: [] }),
+        },
+      },
+    });
+    await expect(provider.generatePairing({ name: 'x' })).rejects.toThrow(
+      'max_tokens',
+    );
+  });
+});
+
+describe('Provider selection', () => {
+  it('prefers Claude, falls back to Gemini, and is empty without keys', () => {
+    expect(
+      createProvider({ GITM_ANTHROPIC_API_KEY: 'a', GITM_GEMINI_API_KEY: 'g' })
+        .name,
+    ).toEqual('claude');
+    expect(createProvider({ GITM_GEMINI_API_KEY: 'g' }).name).toEqual('gemini');
+    expect(createProvider({})).toBeNull();
   });
 });

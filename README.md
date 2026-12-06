@@ -99,6 +99,8 @@ GITM_SERVER_PORT=3000 # server port
 GITM_FILE_DIRECTORY=/gitm/files # location where pictures are stored
 GITM_DB_FILE=/db_v1.db # DB filename
 GITM_API_SENTRY_DSN= # optional, Sentry DSN for the API
+GITM_ANTHROPIC_API_KEY= # optional, Claude API key for food pairings (used first)
+GITM_CLAUDE_MODEL=claude-haiku-5-5 # optional, Claude model
 GITM_GEMINI_API_KEY= # optional, Gemini API key for food pairings
 GITM_GEMINI_MODEL=gemini-3.5-flash-lite # optional, Gemini model
 GITM_PAIRING_DELAY_MS=5000 # optional, pause between two pairing calls
@@ -106,9 +108,9 @@ GITM_PAIRING_DELAY_MS=5000 # optional, pause between two pairing calls
 
 ### Food pairings
 
-When a wine is added, the server queues a `wine.pairing` job in the `jobs` table of the SQLite database. A worker inside the server process asks Gemini for dishes, cheeses, foods to avoid, serving temperature and drinking window, and stores the answer in `winePairings`. The wine page shows it. Failed jobs are retried with a growing delay (1, 4, 9, 16 minutes) and marked `FAILED` after 5 attempts.
+When a wine is added, the server queues a `wine.pairing` job in the `jobs` table of the SQLite database. A worker inside the server process asks Claude (or Gemini, when only its key is set) for dishes, cheeses, foods to avoid, serving temperature and drinking window, and stores the answer in `winePairings`. The wine page shows it. Failed jobs are retried with a growing delay (1, 4, 9, 16 minutes) and marked `FAILED` after 5 attempts.
 
-Without `GITM_GEMINI_API_KEY`, jobs are still queued and run once the key is set. The `jobs` and `winePairings` tables are created on server start, so no migration is needed.
+Without any of the two API keys, jobs are still queued and run once the key is set. The `jobs` and `winePairings` tables are created on server start, so no migration is needed.
 
 To queue every wine in stock that has no pairing yet (the running server then works through them):
 

@@ -1,21 +1,36 @@
 import logger from '../utils/logger.js';
 import { queueServices, startWorker } from '../queue/queue.js';
+import { claudeProvider } from './claude.js';
 import { geminiProvider } from './gemini.js';
 import { PAIRING_JOB, pairingJobHandler } from './services.js';
 
-/**
- * Wires the pairing queue. Jobs are always recorded, so wines added while no
- * API key is configured get their pairing once the key is set.
- */
-export function setupPairing(db, updateClients, env = process.env) {
-  const { enqueue } = queueServices(db);
-  let worker = null;
-
+// Claude is used when its key is set, Gemini otherwise.
+export function createProvider(env = process.env) {
+  if (env.GITM_ANTHROPIC_API_KEY) {
+    return claudeProvider({
+      apiKey: env.GITM_ANTHROPIC_API_KEY,
+      model: env.GITM_CLAUDE_MODEL || undefined,
+    });
+  }
   if (env.GITM_GEMINI_API_KEY) {
-    const provider = geminiProvider({
+    return geminiProvider({
       apiKey: env.GITM_GEMINI_API_KEY,
       model: env.GITM_GEMINI_MODEL || undefined,
     });
+  }
+  return null;
+}
+
+/**
+ * Wires the pairing queue. Jobs are always recorded, so wines added while no
+ * API key is configured get their pairing once a key is set.
+ */
+export function setupPairing(db, updateClients, env = process.env) {
+  const { enqueue } = queueServices(db);
+  const provider = createProvider(env);
+  let worker = null;
+
+  if (provider) {
     worker = startWorker(
       db,
       { [PAIRING_JOB]: pairingJobHandler(db, provider, () => updateClients()) },
@@ -26,7 +41,7 @@ export function setupPairing(db, updateClients, env = process.env) {
     );
   } else {
     logger.warn(
-      'GITM_GEMINI_API_KEY is not set: pairing jobs are queued but not processed',
+      'No pairing API key set (GITM_ANTHROPIC_API_KEY or GITM_GEMINI_API_KEY): pairing jobs are queued but not processed',
     );
   }
 

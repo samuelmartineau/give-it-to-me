@@ -1,3 +1,5 @@
+import { buildPrompt } from './prompt.js';
+
 const API_URL = 'https://generativelanguage.googleapis.com/v1beta/models';
 export const DEFAULT_GEMINI_MODEL = 'gemini-3.5-flash-lite';
 
@@ -22,27 +24,6 @@ const RESPONSE_SCHEMA = {
     'drinkUntil',
   ],
 };
-
-export function buildPrompt(wine) {
-  const lines = [
-    `Nom : ${wine.name}`,
-    wine.appellation && `Appellation : ${wine.appellation}`,
-    `Couleur : ${wine.type}`,
-    wine.category && `Catégorie : ${wine.category}`,
-    `Millésime : ${wine.year}`,
-  ].filter(Boolean);
-
-  return `Tu es sommelier. Pour le vin ci-dessous, propose des accords mets-vin en français.
-${lines.join('\n')}
-
-Réponds avec :
-- summary : une phrase sur le style du vin et ce qu'il accompagne le mieux ;
-- dishes : 3 à 5 plats précis (cuisine française de préférence) ;
-- cheeses : 2 ou 3 fromages ;
-- avoid : 1 à 3 aliments ou plats à éviter ;
-- servingTemperature : la température de service, par exemple « 16-18 °C » ;
-- drinkFrom et drinkUntil : la fenêtre de dégustation idéale, en années.`;
-}
 
 export function geminiProvider({
   apiKey,
