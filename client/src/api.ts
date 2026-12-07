@@ -136,3 +136,8 @@ export const getTransactions = (page = 1, limit = 10) => {
     .then(checkStatus)
     .catch(errorHandler);
 };
+
+export const searchWines = (params: { toString: () => string }) =>
+  fetch(`${apiBase}${config.ROUTES.SEARCH}?${params.toString()}`)
+    .then(checkStatus)
+    .catch(errorHandler);

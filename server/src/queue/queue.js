@@ -24,23 +24,36 @@ const enqueue =
     );
   };
 
-const claimNextJob = (db) => async () => {
-  const job = await db.getAsync(
-    `UPDATE jobs
+// types: only claim jobs of these types, so that several workers with their
+// own pace (a rate limited API, a local model…) can share the table.
+const claimNextJob =
+  (db) =>
+  async (types = null) => {
+    const params = {};
+    let typeFilter = '';
+    if (types?.length) {
+      typeFilter = `AND type IN (${types.map((_, i) => `$type${i}`).join(', ')})`;
+      types.forEach((type, i) => {
+        params[`$type${i}`] = type;
+      });
+    }
+    const job = await db.getAsync(
+      `UPDATE jobs
      SET status = 'RUNNING', attempts = attempts + 1
      WHERE id = (
        SELECT id FROM jobs
-       WHERE status = 'PENDING' AND runAt <= CURRENT_TIMESTAMP
+       WHERE status = 'PENDING' AND runAt <= CURRENT_TIMESTAMP ${typeFilter}
        ORDER BY runAt, id
        LIMIT 1
      )
      RETURNING *`,
-  );
-  if (job) {
-    job.payload = JSON.parse(job.payload);
-  }
-  return job;
-};
+      params,
+    );
+    if (job) {
+      job.payload = JSON.parse(job.payload);
+    }
+    return job;
+  };
 
 const completeJob = (db) => (id) =>
   db.runAsync(
@@ -74,8 +87,25 @@ const failJob =
   };
 
 // Jobs left RUNNING by a crash or restart go back to the queue.
-const requeueStaleJobs = (db) => () =>
-  db.runAsync("UPDATE jobs SET status = 'PENDING' WHERE status = 'RUNNING'");
+const requeueStaleJobs =
+  (db) =>
+  (types = null) => {
+    if (!types?.length) {
+      return db.runAsync(
+        "UPDATE jobs SET status = 'PENDING' WHERE status = 'RUNNING'",
+      );
+    }
+    const params = {};
+    types.forEach((type, i) => {
+      params[`$type${i}`] = type;
+    });
+    return db.runAsync(
+      `UPDATE jobs SET status = 'PENDING'
+       WHERE status = 'RUNNING'
+       AND type IN (${types.map((_, i) => `$type${i}`).join(', ')})`,
+      params,
+    );
+  };
 
 export const queueServices = (db) => ({
   enqueue: enqueue(db),
@@ -87,7 +117,8 @@ export const queueServices = (db) => ({
 
 /**
  * Processes jobs one at a time, in the server process.
- * handlers: { [jobType]: async (payload) => void }
+ * handlers: { [jobType]: async (payload) => void }. The worker only claims
+ * jobs of these types.
  * delayMs: pause between two jobs, to stay under the provider's rate limit.
  */
 export function startWorker(
@@ -101,6 +132,7 @@ export function startWorker(
   let running = false;
   let stopped = false;
   let idle = true;
+  const types = Object.keys(handlers);
 
   const schedule = (ms) => {
     if (stopped) return;
@@ -109,7 +141,7 @@ export function startWorker(
   };
 
   async function processOne() {
-    const job = await claimNextJob();
+    const job = await claimNextJob(types);
     if (!job) return false;
     const handler = handlers[job.type];
     try {
@@ -141,7 +173,7 @@ export function startWorker(
     schedule(didWork ? delayMs : idleMs);
   }
 
-  const ready = requeueStaleJobs().then(() => schedule(0));
+  const ready = requeueStaleJobs(types).then(() => schedule(0));
 
   return {
     ready,

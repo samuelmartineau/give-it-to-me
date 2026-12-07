@@ -105,6 +105,10 @@ GITM_VERTEX_LOCATION=global # optional, Vertex AI location, e.g. europe-west1
 GITM_GEMINI_API_KEY= # optional, Gemini API key (AI Studio) for food pairings
 GITM_GEMINI_MODEL=gemini-3.5-flash-lite # optional, Gemini model
 GITM_PAIRING_DELAY_MS=5000 # optional, pause between two pairing calls
+GITM_SEMANTIC_SEARCH= # optional, "off" disables the semantic search
+GITM_EMBEDDING_CACHE_DIR=~/.cache/gitm-models # optional, where the embedding model is downloaded
+GITM_EMBEDDING_MODEL=Xenova/multilingual-e5-small # optional, embedding model (an e5 model)
+GITM_SEARCH_MIN_SCORE=0.8 # optional, similarity under which a wine is not proposed
 ```
 
 ### Food pairings
@@ -120,6 +124,14 @@ To queue every wine in stock that has no pairing yet (the running server then wo
 ```
 GITM_DB_FILE=/db_v1.db npm run backfill:pairings --prefix server
 ```
+
+### Semantic search
+
+The search bar understands queries such as "un rouge pour un gigot". Each wine in stock is described by a short text (name, appellation, colour, category, vintage and the dishes and cheeses of its pairing), turned into a vector by `multilingual-e5-small`. The model runs inside the server process on the CPU through `transformers.js`: no external service, about 120 MB downloaded once into `GITM_EMBEDDING_CACHE_DIR` on first use, and 200-300 MB of RAM once loaded.
+
+Vectors are computed by `wine.embedding` jobs in the same `jobs` table, when a wine is added and again when its pairing is saved, and stored in `wineEmbeddings`. On start, the server queues every wine in stock whose vector is missing or out of date (changed text or model), so no backfill command is needed. All vectors are kept in memory and compared at each search (a few hundred wines take well under a millisecond).
+
+The whole search runs on the server, in `GET /api/search?q=…` (plus the filters of the filters panel as query parameters): filters read from the query (colour, category, vintage, "avant 2018", "favoris"), a typo-tolerant text match on name, appellation, vintage and source, then the semantic results the text did not find, with the matching dish of the pairing when there is one. It returns one answer (`wineIds`, `related`, `detected`) that the client only renders. With `GITM_SEMANTIC_SEARCH=off`, or while the model is not ready, the text search still answers.
 
 Client build env variables (read by Vite from the environment or a `.env` file in `client/`):
 

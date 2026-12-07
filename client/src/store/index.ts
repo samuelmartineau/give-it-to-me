@@ -51,6 +51,7 @@ export {
   removeOutsideBottles,
   selectWineToRemove,
   toggleInBox,
+  fetchSearchResults,
 } from './actions';
 
 export {
@@ -68,7 +69,8 @@ export {
   getAddModel,
   isWineFiltered,
   getWinesFiltered,
-  getSearchResult,
+  getRelatedWines,
+  isSearchPending,
   isWineInBox,
   getWineBottlesAsMap,
   getRemovedBottles,

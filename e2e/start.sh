@@ -8,6 +8,8 @@ export GITM_FILE_DIRECTORY=$SCRIPT_DIR/tmp/files
 export GITM_CLIENT_DIRECTORY=$SCRIPT_DIR/../client/dist
 export GITM_DB_FILE=$SCRIPT_DIR/fake_db.db
 export GITM_SERVER_PORT=4000
+# No embedding model download in CI
+export GITM_SEMANTIC_SEARCH=off
 
 export NODE_ENV=production 
 

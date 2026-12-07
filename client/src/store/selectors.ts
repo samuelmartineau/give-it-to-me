@@ -3,7 +3,6 @@ import * as wines from './wines/wines.selectors';
 import * as bottles from './bottles/bottles.selectors';
 import * as adding from './adding/adding.selectors';
 import * as search from './search/search.selectors';
-import { buildHaystack } from './search/textMatch';
 import * as remove from './remove/remove.selectors';
 import * as browse from './browse/browse.selectors';
 import { getBoxCells } from '../components/Cellar/utils';
@@ -49,35 +48,16 @@ export const isCellSelectable = (
   const cellIds = getCellsUsedInBox(state, boxId);
   return !alreadySelected && !cellIds.includes(cellId);
 };
-const getSearchIndex = createSelector(
-  [
-    (state: RootState) => state.wines,
-    (state: RootState) => state.wineFamilies.map,
-  ],
-  (wines, families): search.SearchIndex =>
-    wines.all.reduce((acc, wineId) => {
-      const wine = wines.map[wineId];
-      acc[wineId] = buildHaystack(
-        wine.name,
-        families[wine.wineFamily]?.name,
-        wine.year,
-        wine.source,
-      );
-      return acc;
-    }, {} as search.SearchIndex),
-);
-
-export const getSearchResult = createSelector(
-  [
-    (state: RootState) => state.wines,
-    getSearchIndex,
-    (state: RootState) => state.search,
-  ],
-  (wines, index, filters) => search.searchWines(wines, index, filters),
-);
-
+// The search runs on the server: these read its last answer.
 export const getWinesFiltered = (state: RootState) =>
-  getSearchResult(state).wineIds;
+  state.searchResults.wineIds;
+
+export const getRelatedWines = (state: RootState) =>
+  state.searchResults.related;
+
+export const isSearchPending = (state: RootState) =>
+  state.searchResults.status === 'loading' ||
+  state.searchResults.status === 'idle';
 
 const getFilteredPositions = createSelector(
   [getWinesFiltered],

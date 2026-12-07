@@ -7,6 +7,7 @@ import favoriteRoutes from './favorite/routes.js';
 import pictureRoutes from './pictures/routes.js';
 import bottleRoutes from './bottle/routes.js';
 import transactionRoutes from './transaction/routes.js';
+import searchRoutes from './search/routes.js';
 import config from '../../config/index.js';
 
 export default (app, db, updateClients, SERVER_VARIABLES, hooks = {}) => {
@@ -22,6 +23,7 @@ export default (app, db, updateClients, SERVER_VARIABLES, hooks = {}) => {
   router.use(pictureRoutes(SERVER_VARIABLES));
   router.use(bottleRoutes(db, updateClients));
   router.use(transactionRoutes(db, updateClients));
+  router.use(searchRoutes(db, hooks.search));
   router.get('/', (req, res) => res.send('API running'));
   router.get('/debug-sentry', () => {
     throw new Error('Sentry test error!');

@@ -42,16 +42,14 @@ const SelectedFiltersChips: React.FC = () => {
   const navigate = useNavigate({ from: '/search' });
   const searchParams = useSearch({ from: '/search' });
   const filters = useSelector((state: RootState) => state.search);
-  
+
   const wineFamilies = useSelector(({ search, wineFamilies }: RootState) =>
-    search.wineFamilies.map((id) => wineFamilies.map[id])
+    search.wineFamilies.map((id) => wineFamilies.map[id]),
   );
 
   const removeWineType = (typeId: string) => () => {
-    dispatch(
-      toggleCheckboxFilter({ name: 'wineTypes', value: typeId as any })
-    );
-    
+    dispatch(toggleCheckboxFilter({ name: 'wineTypes', value: typeId as any }));
+
     const currentTypes = searchParams.wineTypes || [];
     const typesArray = Array.isArray(currentTypes)
       ? currentTypes
@@ -69,9 +67,12 @@ const SelectedFiltersChips: React.FC = () => {
 
   const removeWineCategory = (categoryId: string) => () => {
     dispatch(
-      toggleCheckboxFilter({ name: 'wineCategories', value: categoryId as any })
+      toggleCheckboxFilter({
+        name: 'wineCategories',
+        value: categoryId as any,
+      }),
     );
-    
+
     const currentCategories = searchParams.wineCategories || [];
     const categoriesArray = Array.isArray(currentCategories)
       ? currentCategories
@@ -128,17 +129,6 @@ const SelectedFiltersChips: React.FC = () => {
     });
   };
 
-  const removeName = () => {
-    dispatch(updateInputFilter({ name: 'name', value: '' }));
-    navigate({
-      search: (prev: SearchParams) => ({
-        ...prev,
-        name: undefined,
-      }),
-      replace: true,
-    });
-  };
-
   const removeFavorites = () => {
     dispatch(toggleFavoritesFilter());
     navigate({
@@ -167,7 +157,6 @@ const SelectedFiltersChips: React.FC = () => {
     filters.wineFamilies.length > 0 ||
     filters.minYear !== undefined ||
     filters.maxYear !== undefined ||
-    (filters.name && filters.name.length > 0) ||
     filters.favorites ||
     filters.outsideBoxes;
 
@@ -218,12 +207,6 @@ const SelectedFiltersChips: React.FC = () => {
       {filters.maxYear !== undefined && (
         <Chip onClick={removeMaxYear} type="button">
           Année max: {filters.maxYear}
-        </Chip>
-      )}
-
-      {filters.name && filters.name.length > 0 && (
-        <Chip onClick={removeName} type="button">
-          Nom: {filters.name}
         </Chip>
       )}
 
