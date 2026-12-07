@@ -2,7 +2,7 @@
 // Everything is compared after normalisation: lower case, no accents,
 // punctuation (hyphens, apostrophes…) turned into spaces.
 
-export const normalize = (value: string | number | null | undefined) =>
+export const normalize = (value) =>
   String(value ?? '')
     .normalize('NFD')
     .replace(/[̀-ͯ]/g, '')
@@ -10,32 +10,24 @@ export const normalize = (value: string | number | null | undefined) =>
     .replace(/[^a-z0-9]+/g, ' ')
     .trim();
 
-export const tokenize = (query: string | undefined) =>
-  normalize(query).split(' ').filter(Boolean);
+export const tokenize = (query) => normalize(query).split(' ').filter(Boolean);
 
-export type Haystack = {
-  text: string;
-  words: string[];
-};
-
-export const buildHaystack = (
-  ...parts: (string | number | null | undefined)[]
-): Haystack => {
+export const buildHaystack = (...parts) => {
   const text = parts.map(normalize).filter(Boolean).join(' ');
   return { text, words: text.split(' ').filter(Boolean) };
 };
 
 // Every token has to appear somewhere in the haystack.
-export const strictMatch = (tokens: string[], haystack: Haystack) =>
+export const strictMatch = (tokens, haystack) =>
   tokens.every((token) => haystack.text.includes(token));
 
 // Optimal string alignment distance (Levenshtein + adjacent transpositions),
 // stopped early once it exceeds `max`.
-const distance = (a: string, b: string, max: number) => {
+const distance = (a, b, max) => {
   if (Math.abs(a.length - b.length) > max) {
     return max + 1;
   }
-  let prevPrev: number[] = [];
+  let prevPrev = [];
   let prev = Array.from({ length: b.length + 1 }, (_, i) => i);
   for (let i = 1; i <= a.length; i++) {
     const current = [i];
@@ -58,14 +50,14 @@ const distance = (a: string, b: string, max: number) => {
   return prev[b.length];
 };
 
-const allowedTypos = (token: string) => {
+const allowedTypos = (token) => {
   if (token.length < 4 || /^\d+$/.test(token)) {
     return 0;
   }
   return token.length < 8 ? 1 : 2;
 };
 
-const tokenFuzzyMatch = (token: string, words: string[]) => {
+const tokenFuzzyMatch = (token, words) => {
   const max = allowedTypos(token);
   if (max === 0) {
     return words.some((word) => word.startsWith(token));
@@ -81,5 +73,5 @@ const tokenFuzzyMatch = (token: string, words: string[]) => {
 
 // Tolerates a few typos per token. Used only when the strict match finds
 // nothing.
-export const fuzzyMatch = (tokens: string[], haystack: Haystack) =>
+export const fuzzyMatch = (tokens, haystack) =>
   tokens.every((token) => tokenFuzzyMatch(token, haystack.words));

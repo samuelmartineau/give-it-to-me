@@ -51,6 +51,13 @@ export async function setupSearch(
   }
   worker.kick();
 
+  // Load the model now rather than on the first search.
+  provider
+    .embed('vin', 'query')
+    .catch((error) =>
+      logger.error(`Embedding model not ready: ${error.message}`),
+    );
+
   logger.info(
     `🔎  Semantic search on (${provider.name}, ${provider.model}): ${index.size} wine(s) indexed, ${toEmbed.length} queued`,
   );

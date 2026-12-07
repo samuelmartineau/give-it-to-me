@@ -160,31 +160,136 @@ describe('Semantic search', () => {
     }
   });
 
-  it('serves the results, or 503 when it is off', async () => {
-    const server = express();
-    app(
-      server,
-      db,
-      () => {},
-      { FILE_DIRECTORY: '/tmp' },
-      {
-        search: async (query) => [{ wineId: 4, score: 0.9, query }],
-      },
-    );
-    const res = await request(server)
-      .get(`${config.API_BASE_URL}${config.ROUTES.SEARCH}`)
-      .query({ q: 'gigot' });
-    expect(res.status).toEqual(200);
-    expect(res.body.results).toEqual([
-      { wineId: 4, score: 0.9, query: 'gigot' },
-    ]);
+  describe('search engine', () => {
+    let ids;
+    const PAIRINGS = {
+      'Château Lynch-Bages': ['Gigot d’agneau', 'Entrecôte'],
+      'Clos Blanc': ['Poulet rôti'],
+      'Sancerre Les Monts': ['Huîtres'],
+      'Côte-Rôtie Brune': ['Civet de lièvre'],
+    };
+    const TYPES = { 'Clos Blanc': 'RED', 'Sancerre Les Monts': 'WHITE' };
+    const YEARS = { 'Côte-Rôtie Brune': 2012, 'Sancerre Les Monts': 2020 };
 
-    const off = express();
-    app(off, db, () => {}, { FILE_DIRECTORY: '/tmp' }, {});
-    const resOff = await request(off)
-      .get(`${config.API_BASE_URL}${config.ROUTES.SEARCH}`)
-      .query({ q: 'gigot' });
-    expect(resOff.status).toEqual(503);
+    beforeEach(async () => {
+      ids = {};
+      for (const name of Object.keys(PAIRINGS)) {
+        const wine = await createWine(db, name, `AOC ${name}`);
+        await db.runAsync(
+          'UPDATE wines SET wineType = $type, year = $year WHERE id = $id',
+          {
+            $id: wine.id,
+            $type: TYPES[name] || 'RED',
+            $year: YEARS[name] || 2015,
+          },
+        );
+        await pairingServices(db).savePairing(
+          wine.id,
+          { summary: '', dishes: PAIRINGS[name], cheeses: [] },
+          { name: 'fake' },
+        );
+        ids[name] = wine.id;
+      }
+    });
+
+    const get = (server, query) =>
+      request(server)
+        .get(`${config.API_BASE_URL}${config.ROUTES.SEARCH}`)
+        .query(query);
+
+    const serverWith = (search) => {
+      const server = express();
+      app(server, db, () => {}, { FILE_DIRECTORY: '/tmp' }, { search });
+      return server;
+    };
+
+    it('lists every wine without a query, within the panel filters', async () => {
+      const server = serverWith(null);
+      let res = await get(server, {});
+      expect(res.status).toEqual(200);
+      expect(res.body).toEqual({
+        wineIds: Object.values(ids),
+        approximate: false,
+        related: [],
+        detected: [],
+        semantic: 'off',
+      });
+      res = await get(server, { wineTypes: 'WHITE' });
+      expect(res.body.wineIds).toEqual([ids['Sancerre Les Monts']]);
+      res = await get(server, { minYear: '2013', maxYear: '2016' });
+      expect(res.body.wineIds).toEqual([
+        ids['Château Lynch-Bages'],
+        ids['Clos Blanc'],
+      ]);
+    });
+
+    it('reads filters from the query and still matches names literally', async () => {
+      const server = serverWith(null);
+      let res = await get(server, { q: 'blanc 2020' });
+      expect(res.body.wineIds).toEqual([ids['Sancerre Les Monts']]);
+      expect(res.body.detected).toEqual([
+        { key: 'blanc-0', label: 'blanc', wordIndexes: [0] },
+        { key: 'year-1', label: '2020', wordIndexes: [1] },
+      ]);
+      // The red Clos Blanc is found by its name.
+      res = await get(server, { q: 'clos blanc' });
+      expect(res.body.wineIds).toEqual([ids['Clos Blanc']]);
+      res = await get(server, { q: 'avant 2014 rouge' });
+      expect(res.body.wineIds).toEqual([ids['Côte-Rôtie Brune']]);
+      res = await get(server, { q: 'lynhc' });
+      expect(res.body).toMatchObject({
+        wineIds: [ids['Château Lynch-Bages']],
+        approximate: true,
+      });
+    });
+
+    it('adds the semantic results the text did not find, with a reason', async () => {
+      const semantic = jest.fn(async () => [
+        { wineId: ids['Sancerre Les Monts'], score: 0.9 },
+        { wineId: ids['Château Lynch-Bages'], score: 0.88 },
+        { wineId: ids['Clos Blanc'], score: 0.81 },
+      ]);
+      const res = await get(serverWith(semantic), {
+        q: 'rouge pour un gigot',
+      });
+      expect(semantic).toHaveBeenCalledWith('rouge pour un gigot');
+      expect(res.body.wineIds).toEqual([]);
+      expect(res.body.semantic).toEqual('on');
+      // The white Sancerre is left out by "rouge".
+      expect(res.body.related).toEqual([
+        {
+          wineId: ids['Château Lynch-Bages'],
+          score: 0.88,
+          reason: 'Accord : Gigot d’agneau',
+        },
+        { wineId: ids['Clos Blanc'], score: 0.81, reason: null },
+      ]);
+    });
+
+    it('skips the semantic search for a query made of filters only', async () => {
+      const semantic = jest.fn(async () => []);
+      const res = await get(serverWith(semantic), { q: 'rouge 2015' });
+      expect(semantic).not.toHaveBeenCalled();
+      expect(res.body.wineIds).toEqual([
+        ids['Château Lynch-Bages'],
+        ids['Clos Blanc'],
+      ]);
+    });
+
+    it('keeps the text results when the semantic search fails', async () => {
+      const res = await get(
+        serverWith(async () => {
+          throw new Error('model not ready');
+        }),
+        { q: 'lynch' },
+      );
+      expect(res.status).toEqual(200);
+      expect(res.body).toMatchObject({
+        wineIds: [ids['Château Lynch-Bages']],
+        semantic: 'error',
+        related: [],
+      });
+    });
   });
 
   it('lets each worker claim only its own job types', async () => {

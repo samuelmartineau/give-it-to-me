@@ -23,7 +23,7 @@ export default (app, db, updateClients, SERVER_VARIABLES, hooks = {}) => {
   router.use(pictureRoutes(SERVER_VARIABLES));
   router.use(bottleRoutes(db, updateClients));
   router.use(transactionRoutes(db, updateClients));
-  router.use(searchRoutes(hooks.search));
+  router.use(searchRoutes(db, hooks.search));
   router.get('/', (req, res) => res.send('API running'));
   router.get('/debug-sentry', () => {
     throw new Error('Sentry test error!');

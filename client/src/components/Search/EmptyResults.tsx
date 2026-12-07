@@ -4,7 +4,7 @@ import SearchIcon from '@mui/icons-material/Search';
 import {
   getRelatedWines,
   getWinesFiltered,
-  isSemanticPending,
+  isSearchPending,
   RootState,
 } from '@/store/';
 import { MessageManager } from '../MessageManager/MessageManager';
@@ -27,7 +27,7 @@ const connector = connect((state: RootState) => ({
   hasNoResult:
     getWinesFiltered(state).length === 0 &&
     getRelatedWines(state).length === 0 &&
-    !isSemanticPending(state),
+    !isSearchPending(state),
 }));
 
 type PropsFromRedux = ConnectedProps<typeof connector>;

@@ -51,7 +51,7 @@ export {
   removeOutsideBottles,
   selectWineToRemove,
   toggleInBox,
-  searchSemantic,
+  fetchSearchResults,
 } from './actions';
 
 export {
@@ -69,9 +69,8 @@ export {
   getAddModel,
   isWineFiltered,
   getWinesFiltered,
-  getSearchResult,
   getRelatedWines,
-  isSemanticPending,
+  isSearchPending,
   isWineInBox,
   getWineBottlesAsMap,
   getRemovedBottles,

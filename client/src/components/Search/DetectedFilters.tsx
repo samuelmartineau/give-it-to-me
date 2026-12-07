@@ -1,6 +1,6 @@
 import React from 'react';
 import styled from 'styled-components';
-import { DetectedFilter } from '@/store/search/queryParser';
+import { DetectedFilter } from '@/store/searchResults/searchResults.reducer';
 
 const Row = styled.div`
   display: flex;

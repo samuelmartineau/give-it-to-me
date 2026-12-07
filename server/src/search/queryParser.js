@@ -1,44 +1,9 @@
 // Reads the obvious filters out of a free text search: "rouge pour un gigot
 // 2015" means red wines of 2015, and "pour un gigot" is left for the text and
-// semantic searches. Everything here is local: no AI involved.
-import config from '~/config';
-import { normalize } from './textMatch';
+// semantic searches. Plain rules, no AI.
+import { normalize } from './textMatch.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-vars
-const { WINE_TYPES, WINE_CATEGORIES } = config.wineTypes;
-
-type WineTypeId = keyof typeof WINE_TYPES;
-type WineCategoryId = keyof typeof WINE_CATEGORIES;
-
-export type DetectedFilter = {
-  key: string;
-  label: string;
-  // Positions of the words of the query this filter was read from.
-  wordIndexes: number[];
-  wineType?: WineTypeId;
-  wineCategory?: WineCategoryId;
-  favorites?: boolean;
-  minYear?: number;
-  maxYear?: number;
-};
-
-export type ParsedQuery = {
-  // The query split on spaces, as typed.
-  words: string[];
-  detected: DetectedFilter[];
-  // Normalised words not read as a filter, without French stop words.
-  textTokens: string[];
-  // What is left for the semantic search, as typed.
-  freeText: string;
-};
-
-const PHRASES: {
-  words: string[];
-  label: string;
-  wineType?: WineTypeId;
-  wineCategory?: WineCategoryId;
-  favorites?: boolean;
-}[] = [
+const PHRASES = [
   {
     words: ['blanc', 'de', 'blancs'],
     label: 'blanc de blancs',
@@ -83,13 +48,24 @@ const STOP_WORDS = new Set(
   ).split(' '),
 );
 
-const isYear = (value: string) => /^(19|20)\d\d$/.test(value);
+const isYear = (value) => /^(19|20)\d\d$/.test(value);
 
-export const parseQuery = (query: string | undefined): ParsedQuery => {
-  const words = (query ?? '').split(/\s+/).filter(Boolean);
+/**
+ * Returns:
+ * - words: the query split on spaces, as typed;
+ * - detected: filters read from the query, each with the positions of the
+ *   words it was read from (the client removes them when a chip is closed);
+ * - textTokens: normalised words left for the text search, without French
+ *   stop words;
+ * - freeText: what is left for the semantic search, as typed.
+ */
+export const parseQuery = (query) => {
+  const words = String(query ?? '')
+    .split(/\s+/)
+    .filter(Boolean);
   const normalized = words.map((word) => normalize(word));
-  const used = new Set<number>();
-  const detected: DetectedFilter[] = [];
+  const used = new Set();
+  let detected = [];
 
   for (let i = 0; i < words.length; i++) {
     if (used.has(i)) continue;
@@ -99,6 +75,7 @@ export const parseQuery = (query: string | undefined): ParsedQuery => {
     if (phrase) {
       const wordIndexes = phrase.words.map((_, offset) => i + offset);
       wordIndexes.forEach((index) => used.add(index));
+      // eslint-disable-next-line no-unused-vars
       const { words: _words, ...filter } = phrase;
       detected.push({ key: `${phrase.label}-${i}`, wordIndexes, ...filter });
       continue;
@@ -112,9 +89,8 @@ export const parseQuery = (query: string | undefined): ParsedQuery => {
       isYear(next)
     ) {
       const year = Number(next);
-      used.add(i);
-      used.add(i + 1);
       const wordIndexes = [i, i + 1];
+      wordIndexes.forEach((index) => used.add(index));
       if (BEFORE.includes(word)) {
         detected.push({
           key: `max-${i}`,
@@ -159,20 +135,19 @@ export const parseQuery = (query: string | undefined): ParsedQuery => {
       filter.minYear !== undefined && filter.minYear === filter.maxYear,
   );
   if (exactYears.length > 1) {
-    const years = exactYears.map((filter) => filter.minYear as number);
-    const range: DetectedFilter = {
-      key: 'year-range',
-      label: `${Math.min(...years)} – ${Math.max(...years)}`,
-      wordIndexes: exactYears.flatMap((filter) => filter.wordIndexes),
-      minYear: Math.min(...years),
-      maxYear: Math.max(...years),
-    };
-    detected.splice(
-      0,
-      detected.length,
+    const years = exactYears.map((filter) => filter.minYear);
+    const minYear = Math.min(...years);
+    const maxYear = Math.max(...years);
+    detected = [
       ...detected.filter((filter) => !exactYears.includes(filter)),
-      range,
-    );
+      {
+        key: 'year-range',
+        label: `${minYear} – ${maxYear}`,
+        wordIndexes: exactYears.flatMap((filter) => filter.wordIndexes),
+        minYear,
+        maxYear,
+      },
+    ];
   }
 
   const freeWords = words.filter((_, index) => !used.has(index));
@@ -187,9 +162,3 @@ export const parseQuery = (query: string | undefined): ParsedQuery => {
     freeText: textTokens.length ? freeWords.join(' ') : '',
   };
 };
-
-// The query without the words a detected filter was read from.
-export const removeDetected = (parsed: ParsedQuery, filter: DetectedFilter) =>
-  parsed.words
-    .filter((_, index) => !filter.wordIndexes.includes(index))
-    .join(' ');

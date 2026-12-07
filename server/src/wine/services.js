@@ -3,9 +3,6 @@ import config from '../../../config/index.js';
 
 function enhanceWine(wine) {
   wine.bottles = JSON.parse(wine.bottles);
-  if (typeof wine.pairing === 'string') {
-    wine.pairing = JSON.parse(wine.pairing);
-  }
   wine.thumbnailFileName = `/${path.join(
     config.FILE_URL_PATH,
     config.UPLOADS_PERM_FOLDER,
@@ -34,11 +31,9 @@ SELECT w.*,
     ${withDeletedData ? '' : ' AND b._deleted = 0'}
     )
 ) as bottles,
- (CASE WHEN f._deleted = '0' THEN 1 ELSE 0 END) AS isFavorite,
- p.data AS pairing
+ (CASE WHEN f._deleted = '0' THEN 1 ELSE 0 END) AS isFavorite
   FROM wines AS w
   LEFT JOIN favorites AS f ON w.id = f.wineId
-  LEFT JOIN winePairings AS p ON w.id = p.wineId
   WHERE w.id = $id ${withDeletedData ? '' : 'AND w.bottlesCount > 0 '}
 `,
       { $id: id },
@@ -62,11 +57,9 @@ const getCellar = (db) => async () => {
       b.wineId = w.id
       AND b._deleted = 0)
   ) as bottles,
-   (CASE WHEN f._deleted = '0' THEN 1 ELSE 0 END) AS isFavorite,
-   p.data AS pairing
+   (CASE WHEN f._deleted = '0' THEN 1 ELSE 0 END) AS isFavorite
     FROM wines AS w
     LEFT JOIN favorites AS f ON w.id = f.wineId
-    LEFT JOIN winePairings AS p ON w.id = p.wineId
     WHERE w.bottlesCount > 0
 `);
 

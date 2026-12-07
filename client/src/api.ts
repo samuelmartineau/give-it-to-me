@@ -137,18 +137,7 @@ export const getTransactions = (page = 1, limit = 10) => {
     .catch(errorHandler);
 };
 
-export const semanticSearch = async (query: string) => {
-  const response = await fetch(
-    `${apiBase}${config.ROUTES.SEARCH}?q=${encodeURIComponent(query)}`,
-  );
-  if (!response.ok) {
-    const error = new Error(`Semantic search ${response.status}`) as Error & {
-      status: number;
-    };
-    error.status = response.status;
-    throw error;
-  }
-  return response.json() as Promise<{
-    results: { wineId: number; score: number }[];
-  }>;
-};
+export const searchWines = (params: { toString: () => string }) =>
+  fetch(`${apiBase}${config.ROUTES.SEARCH}?${params.toString()}`)
+    .then(checkStatus)
+    .catch(errorHandler);

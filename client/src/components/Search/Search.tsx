@@ -6,17 +6,11 @@ import SearchIcon from '@mui/icons-material/SearchRounded';
 import WinesList from './WinesList';
 import {
   syncUrlParams,
-  getSearchResult,
   updateInputFilter,
-  searchSemantic,
-  isSemanticPending,
+  fetchSearchResults,
   RootState,
 } from '@/store';
-import {
-  parseQuery,
-  removeDetected,
-  DetectedFilter,
-} from '@/store/search/queryParser';
+import { DetectedFilter } from '@/store/searchResults/searchResults.reducer';
 import { TextField } from '@/components/Toolkit';
 import SearchFiltersButton from './Filters/SearchFiltersButton';
 import SelectedFiltersChips from './Filters/SelectedFiltersChips';
@@ -24,8 +18,8 @@ import EmptyResults from './EmptyResults';
 import RelatedWines from './RelatedWines';
 import DetectedFilters from './DetectedFilters';
 
-// Pause in the typing before asking the server for the semantic results.
-const SEMANTIC_DELAY_MS = 350;
+// Pause in the typing before asking the server.
+const TYPING_DELAY_MS = 300;
 import { SearchParams } from '@/routes/search';
 
 const Bar = styled.div`
@@ -68,11 +62,13 @@ const Hint = styled.p`
 export const Search: React.FC = () => {
   const dispatch = useDispatch();
   const navigate = useNavigate({ from: '/search' });
-  const { wineIds, approximate, detected, semanticQuery } =
-    useSelector(getSearchResult);
-  const semanticLoading = useSelector(isSemanticPending);
+  const { wineIds, approximate, detected, related, status, query } =
+    useSelector((state: RootState) => state.searchResults);
   const count = wineIds.length;
-  const name = useSelector((state: RootState) => state.search.name);
+  const search = useSelector((state: RootState) => state.search);
+  const name = search.name;
+  // The cellar changed (bottle added or removed): search again.
+  const wines = useSelector((state: RootState) => state.wines.all);
   const searchParams = useSearch({ from: '/search' });
 
   useEffect(() => {
@@ -82,13 +78,17 @@ export const Search: React.FC = () => {
   }, [searchParams, dispatch]);
 
   useEffect(() => {
-    if (!semanticQuery) return;
     const timer = window.setTimeout(() => {
       //@ts-ignore
-      dispatch(searchSemantic(semanticQuery));
-    }, SEMANTIC_DELAY_MS);
+      dispatch(fetchSearchResults());
+    }, TYPING_DELAY_MS);
     return () => window.clearTimeout(timer);
-  }, [semanticQuery, dispatch]);
+  }, [search, dispatch]);
+
+  useEffect(() => {
+    //@ts-ignore
+    dispatch(fetchSearchResults(true));
+  }, [wines, dispatch]);
 
   const setName = (value: string) => {
     dispatch(updateInputFilter({ name: 'name', value }));
@@ -101,8 +101,15 @@ export const Search: React.FC = () => {
   const onNameChange = (event: React.ChangeEvent<HTMLInputElement>) =>
     setName(event.currentTarget.value);
 
+  // Closing a chip takes its words out of the query.
   const onRemoveDetected = (filter: DetectedFilter) =>
-    setName(removeDetected(parseQuery(name), filter));
+    setName(
+      query
+        .trim()
+        .split(/\s+/)
+        .filter((_, index) => !filter.wordIndexes.includes(index))
+        .join(' '),
+    );
 
   return (
     <div>
@@ -121,14 +128,14 @@ export const Search: React.FC = () => {
       </Bar>
       <DetectedFilters detected={detected} onRemove={onRemoveDetected} />
       <SelectedFiltersChips />
-      {(count > 0 || !semanticQuery) && (
+      {status !== 'idle' && (count > 0 || !related.length) && (
         <>
           <Count>
             {count} vin{count > 1 && 's'} trouvé{count > 1 && 's'}
           </Count>
           {approximate && (
             <Hint>
-              Aucun résultat exact pour « {name} », voici les vins qui s’en
+              Aucun résultat exact pour « {query} », voici les vins qui s’en
               rapprochent.
             </Hint>
           )}
@@ -136,7 +143,6 @@ export const Search: React.FC = () => {
       )}
       <WinesList />
       <RelatedWines hasTextResults={count > 0} />
-      {semanticLoading && <Hint>Recherche par le sens…</Hint>}
       <EmptyResults />
     </div>
   );

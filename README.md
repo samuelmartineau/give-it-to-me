@@ -131,7 +131,7 @@ The search bar understands queries such as "un rouge pour un gigot". Each wine i
 
 Vectors are computed by `wine.embedding` jobs in the same `jobs` table, when a wine is added and again when its pairing is saved, and stored in `wineEmbeddings`. On start, the server queues every wine in stock whose vector is missing or out of date (changed text or model), so no backfill command is needed. All vectors are kept in memory and compared at each search (a few hundred wines take well under a millisecond).
 
-`GET /api/search?q=…` returns the closest wines. The client keeps its instant text search, reads obvious filters from the query (colour, category, vintage, "avant 2018", "favoris"), and shows the semantic results under "Ça pourrait aller", with the matching dish of the pairing when there is one. If the server answers 503 (`GITM_SEMANTIC_SEARCH=off`), the client only uses the text search.
+The whole search runs on the server, in `GET /api/search?q=…` (plus the filters of the filters panel as query parameters): filters read from the query (colour, category, vintage, "avant 2018", "favoris"), a typo-tolerant text match on name, appellation, vintage and source, then the semantic results the text did not find, with the matching dish of the pairing when there is one. It returns one answer (`wineIds`, `related`, `detected`) that the client only renders. With `GITM_SEMANTIC_SEARCH=off`, or while the model is not ready, the text search still answers.
 
 Client build env variables (read by Vite from the environment or a `.env` file in `client/`):
 
