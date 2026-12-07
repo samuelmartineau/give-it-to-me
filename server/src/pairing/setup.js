@@ -1,7 +1,25 @@
 import logger from '../utils/logger.js';
 import { queueServices, startWorker } from '../queue/queue.js';
 import { geminiProvider } from './gemini.js';
+import { vertexProvider } from './vertex.js';
 import { PAIRING_JOB, pairingJobHandler } from './services.js';
+
+// Vertex AI when its credentials are set, the Gemini API key otherwise.
+export function createProvider(env = process.env) {
+  const model = env.GITM_GEMINI_MODEL || undefined;
+  if (env.GITM_VERTEX_CREDENTIALS) {
+    return vertexProvider({
+      keyFile: env.GITM_VERTEX_CREDENTIALS,
+      project: env.GITM_VERTEX_PROJECT || undefined,
+      location: env.GITM_VERTEX_LOCATION || undefined,
+      model,
+    });
+  }
+  if (env.GITM_GEMINI_API_KEY) {
+    return geminiProvider({ apiKey: env.GITM_GEMINI_API_KEY, model });
+  }
+  return null;
+}
 
 /**
  * Wires the pairing queue. Jobs are always recorded, so wines added while no
@@ -9,13 +27,10 @@ import { PAIRING_JOB, pairingJobHandler } from './services.js';
  */
 export function setupPairing(db, updateClients, env = process.env) {
   const { enqueue } = queueServices(db);
+  const provider = createProvider(env);
   let worker = null;
 
-  if (env.GITM_GEMINI_API_KEY) {
-    const provider = geminiProvider({
-      apiKey: env.GITM_GEMINI_API_KEY,
-      model: env.GITM_GEMINI_MODEL || undefined,
-    });
+  if (provider) {
     worker = startWorker(
       db,
       { [PAIRING_JOB]: pairingJobHandler(db, provider, () => updateClients()) },
@@ -26,7 +41,7 @@ export function setupPairing(db, updateClients, env = process.env) {
     );
   } else {
     logger.warn(
-      'GITM_GEMINI_API_KEY is not set: pairing jobs are queued but not processed',
+      'No pairing provider configured (GITM_VERTEX_CREDENTIALS or GITM_GEMINI_API_KEY): pairing jobs are queued but not processed',
     );
   }
 
