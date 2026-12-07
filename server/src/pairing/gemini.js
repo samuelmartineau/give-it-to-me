@@ -44,20 +44,27 @@ Réponds avec :
 - drinkFrom et drinkUntil : la fenêtre de dégustation idéale, en années.`;
 }
 
+/**
+ * Gemini through the AI Studio endpoint (API key) by default. Vertex AI passes
+ * its own url and authentication headers, the request body is the same.
+ */
 export function geminiProvider({
   apiKey,
   model = DEFAULT_GEMINI_MODEL,
   fetchImpl = fetch,
+  name = 'gemini',
+  url = `${API_URL}/${model}:generateContent`,
+  getAuthHeaders = async () => ({ 'x-goog-api-key': apiKey }),
 }) {
   return {
-    name: 'gemini',
+    name,
     model,
     async generatePairing(wine) {
-      const response = await fetchImpl(`${API_URL}/${model}:generateContent`, {
+      const response = await fetchImpl(url, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          'x-goog-api-key': apiKey,
+          ...(await getAuthHeaders()),
         },
         body: JSON.stringify({
           contents: [{ role: 'user', parts: [{ text: buildPrompt(wine) }] }],

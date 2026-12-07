@@ -12,6 +12,8 @@ import { wineServices } from '../wine/services.js';
 import { wineFamilyServices } from '../wineFamily/services.js';
 import { queueServices } from '../queue/queue.js';
 import { geminiProvider } from './gemini.js';
+import { loadServiceAccount, vertexProvider, vertexUrl } from './vertex.js';
+import { createProvider } from './setup.js';
 import {
   PAIRING_JOB,
   normalizePairing,
@@ -199,5 +201,72 @@ describe('Gemini provider', () => {
     await expect(provider.generatePairing({ name: 'x' })).rejects.toThrow(
       'Gemini API 429',
     );
+  });
+});
+
+describe('Vertex AI provider', () => {
+  it('calls the project endpoint with a service account token', async () => {
+    const fetchImpl = jest.fn(async () => ({
+      ok: true,
+      json: async () => ({
+        candidates: [
+          { content: { parts: [{ text: JSON.stringify(PAIRING) }] } },
+        ],
+      }),
+    }));
+    const loadAccount = jest.fn(async () => ({
+      projectId: 'my-project',
+      client: { getAccessToken: async () => ({ token: 'sa-token' }) },
+    }));
+    const provider = vertexProvider({
+      keyFile: '/etc/gitm/sa.json',
+      location: 'europe-west1',
+      model: 'test-model',
+      fetchImpl,
+      loadAccount,
+    });
+
+    expect(provider.name).toEqual('vertex');
+    expect(await provider.generatePairing({ name: 'x' })).toEqual(PAIRING);
+    const [url, options] = fetchImpl.mock.calls[0];
+    expect(url).toEqual(
+      'https://europe-west1-aiplatform.googleapis.com/v1/projects/my-project/locations/europe-west1/publishers/google/models/test-model:generateContent',
+    );
+    expect(options.headers.Authorization).toEqual('Bearer sa-token');
+    expect(options.headers['x-goog-api-key']).toBeUndefined();
+    expect(loadAccount).toHaveBeenCalledWith('/etc/gitm/sa.json');
+
+    await provider.generatePairing({ name: 'y' });
+    expect(loadAccount).toHaveBeenCalledTimes(1);
+  });
+
+  it('rejects a key file that is not a service account', async () => {
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'gitm-'));
+    const keyFile = path.join(dir, 'key.json');
+    await fs.writeFile(keyFile, JSON.stringify({ type: 'authorized_user' }));
+    await expect(loadServiceAccount(keyFile)).rejects.toThrow(
+      'not a service account',
+    );
+    await fs.rm(dir, { recursive: true, force: true });
+  });
+
+  it('uses the global host by default', () => {
+    expect(vertexUrl({ project: 'p', location: 'global', model: 'm' })).toEqual(
+      'https://aiplatform.googleapis.com/v1/projects/p/locations/global/publishers/google/models/m:generateContent',
+    );
+  });
+});
+
+describe('Provider selection', () => {
+  it('prefers Vertex, falls back to the Gemini key, and is empty without config', () => {
+    expect(
+      createProvider({
+        GITM_VERTEX_CREDENTIALS: '/tmp/sa.json',
+        GITM_VERTEX_PROJECT: 'p',
+        GITM_GEMINI_API_KEY: 'g',
+      }).name,
+    ).toEqual('vertex');
+    expect(createProvider({ GITM_GEMINI_API_KEY: 'g' }).name).toEqual('gemini');
+    expect(createProvider({})).toBeNull();
   });
 });

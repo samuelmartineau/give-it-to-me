@@ -99,16 +99,21 @@ GITM_SERVER_PORT=3000 # server port
 GITM_FILE_DIRECTORY=/gitm/files # location where pictures are stored
 GITM_DB_FILE=/db_v1.db # DB filename
 GITM_API_SENTRY_DSN= # optional, Sentry DSN for the API
-GITM_GEMINI_API_KEY= # optional, Gemini API key for food pairings
+GITM_VERTEX_CREDENTIALS=/etc/gitm/vertex-sa.json # optional, service account JSON key for Gemini through Vertex AI (used first)
+GITM_VERTEX_PROJECT= # optional, Google Cloud project, defaults to the service account's
+GITM_VERTEX_LOCATION=global # optional, Vertex AI location, e.g. europe-west1
+GITM_GEMINI_API_KEY= # optional, Gemini API key (AI Studio) for food pairings
 GITM_GEMINI_MODEL=gemini-3.5-flash-lite # optional, Gemini model
 GITM_PAIRING_DELAY_MS=5000 # optional, pause between two pairing calls
 ```
 
 ### Food pairings
 
-When a wine is added, the server queues a `wine.pairing` job in the `jobs` table of the SQLite database. A worker inside the server process asks Gemini for dishes, cheeses, foods to avoid, serving temperature and drinking window, and stores the answer in `winePairings`. The wine page shows it. Failed jobs are retried with a growing delay (1, 4, 9, 16 minutes) and marked `FAILED` after 5 attempts.
+The AI Studio endpoint rejects some datacenter IPs ("User location is not supported"); Vertex AI is the fallback for those servers. For Vertex, create a service account with the "Vertex AI User" role (`roles/aiplatform.user`), download a JSON key for it, and point `GITM_VERTEX_CREDENTIALS` to that file (`chmod 600`).
 
-Without `GITM_GEMINI_API_KEY`, jobs are still queued and run once the key is set. The `jobs` and `winePairings` tables are created on server start, so no migration is needed.
+When a wine is added, the server queues a `wine.pairing` job in the `jobs` table of the SQLite database. A worker inside the server process asks Gemini (through Vertex AI with a service account, or the AI Studio API with a key) for dishes, cheeses, foods to avoid, serving temperature and drinking window, and stores the answer in `winePairings`. The wine page shows it. Failed jobs are retried with a growing delay (1, 4, 9, 16 minutes) and marked `FAILED` after 5 attempts.
+
+Without `GITM_VERTEX_CREDENTIALS` or `GITM_GEMINI_API_KEY`, jobs are still queued and run once the key is set. The `jobs` and `winePairings` tables are created on server start, so no migration is needed.
 
 To queue every wine in stock that has no pairing yet (the running server then works through them):
 
