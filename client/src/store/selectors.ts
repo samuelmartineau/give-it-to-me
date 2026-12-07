@@ -76,6 +76,47 @@ export const getSearchResult = createSelector(
   (wines, index, filters) => search.searchWines(wines, index, filters),
 );
 
+const MAX_RELATED = 12;
+
+// Wines close in meaning to the query that the text search did not find,
+// within the active filters. Empty until the server answered this query.
+export const getRelatedWines = createSelector(
+  [
+    getSearchResult,
+    (state: RootState) => state.semantic,
+    (state: RootState) => state.wines.map,
+  ],
+  (result, semantic, winesMap) => {
+    if (
+      !result.semanticQuery ||
+      semantic.query !== result.semanticQuery ||
+      semantic.status !== 'done'
+    ) {
+      return [];
+    }
+    const allowed = new Set(result.candidates);
+    const found = new Set(result.wineIds);
+    return semantic.results
+      .filter(({ wineId }) => allowed.has(wineId) && !found.has(wineId))
+      .slice(0, MAX_RELATED)
+      .map(({ wineId }) => ({
+        wineId,
+        reason: search.getPairingReason(winesMap[wineId], result.textTokens),
+      }));
+  },
+);
+
+// True while the semantic results of the current query are awaited.
+export const isSemanticPending = (state: RootState) => {
+  const { semanticQuery } = getSearchResult(state);
+  const { semantic } = state;
+  return (
+    !!semanticQuery &&
+    semantic.status !== 'off' &&
+    (semantic.query !== semanticQuery || semantic.status === 'loading')
+  );
+};
+
 export const getWinesFiltered = (state: RootState) =>
   getSearchResult(state).wineIds;
 

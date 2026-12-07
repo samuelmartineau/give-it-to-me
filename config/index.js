@@ -34,6 +34,7 @@ export default Object.freeze({
     BOTTLE: '/bottle',
     WINE_FAMILY: '/wineFamily',
     TRANSACTION: '/transactions',
+    SEARCH: '/search',
   },
   PICTURE_UPLOAD: {
     FILE_NAME: 'winePicture',

@@ -7,6 +7,7 @@ import removeReducer from './remove/remove.reducer';
 import wineFamiliesReducer from './wineFamilies/wineFamilies.reducer';
 import favoritesReducer from './favorites/favorites.reducer';
 import browseReducer from './browse/browse.reducer';
+import semanticReducer from './semantic/semantic.reducer';
 
 export default combineReducers({
   wines: winesReducer,
@@ -17,4 +18,5 @@ export default combineReducers({
   wineFamilies: wineFamiliesReducer,
   favorites: favoritesReducer,
   browse: browseReducer,
+  semantic: semanticReducer,
 });

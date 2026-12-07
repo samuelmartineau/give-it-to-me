@@ -25,7 +25,12 @@ export function createProvider(env = process.env) {
  * Wires the pairing queue. Jobs are always recorded, so wines added while no
  * API key is configured get their pairing once the key is set.
  */
-export function setupPairing(db, updateClients, env = process.env) {
+export function setupPairing(
+  db,
+  updateClients,
+  env = process.env,
+  onPairingSaved = async () => {},
+) {
   const { enqueue } = queueServices(db);
   const provider = createProvider(env);
   let worker = null;
@@ -33,7 +38,12 @@ export function setupPairing(db, updateClients, env = process.env) {
   if (provider) {
     worker = startWorker(
       db,
-      { [PAIRING_JOB]: pairingJobHandler(db, provider, () => updateClients()) },
+      {
+        [PAIRING_JOB]: pairingJobHandler(db, provider, async (wineId) => {
+          updateClients();
+          await onPairingSaved(wineId);
+        }),
+      },
       { delayMs: Number(env.GITM_PAIRING_DELAY_MS) || 5000 },
     );
     logger.info(

@@ -14,6 +14,7 @@
     "backfill:pairings": "node --env-file-if-exists=../scripts/dev.env src/scripts/backfillPairings.js"
   },
   "dependencies": {
+    "@huggingface/transformers": "4.3.2",
     "@sentry/node": "^11.18.0",
     "body-parser": "^2.4.0",
     "bunyan": "^1.8.15",

@@ -1,0 +1,224 @@
+import express from 'express';
+import request from 'supertest';
+import { beforeEach, describe, expect, it, jest } from '@jest/globals';
+
+import app from '../app.js';
+import config from '../../../config/index.js';
+import { getFreshDB } from '../../tests/utils.js';
+import { wineServices } from '../wine/services.js';
+import { wineFamilyServices } from '../wineFamily/services.js';
+import { queueServices } from '../queue/queue.js';
+import { pairingServices } from '../pairing/services.js';
+import {
+  createEmbeddingProvider,
+  localEmbeddingProvider,
+} from './providers.js';
+import {
+  EMBEDDING_JOB,
+  buildEmbeddingText,
+  createSearcher,
+  createVectorIndex,
+  embeddingJobHandler,
+  searchServices,
+} from './services.js';
+import { setupSearch } from './setup.js';
+
+// A fake model: one dimension per keyword, so similarity is predictable.
+const KEYWORDS = ['agneau', 'poisson', 'fromage', 'bulles'];
+const fakeProvider = () => ({
+  name: 'fake',
+  model: 'fake-model',
+  minScore: 0.5,
+  delayMs: 0,
+  embed: jest.fn(async (text) => {
+    const lower = text.toLowerCase();
+    const values = KEYWORDS.map((word) => (lower.includes(word) ? 1 : 0));
+    values.push(0.01);
+    const norm = Math.sqrt(values.reduce((acc, v) => acc + v * v, 0));
+    return Float32Array.from(values.map((v) => v / norm));
+  }),
+});
+
+async function createWine(db, name, familyName = 'Pauillac') {
+  const { createWineFamily } = wineFamilyServices(db);
+  const wineFamily = await createWineFamily(familyName);
+  return wineServices(db).addWine({
+    name,
+    year: 2015,
+    wineFamily: wineFamily.id,
+    blur: 'fake blur',
+    thumbnailFileName: 'fake/path',
+    pictureFileName: 'fake/path',
+    wineType: 'RED',
+    wineCategory: 'REGULAR',
+    bottleType: 1,
+    isInBoxes: false,
+    count: 2,
+    bottles: [],
+  });
+}
+
+describe('Semantic search', () => {
+  let db;
+
+  beforeEach(async () => {
+    db = await getFreshDB();
+  });
+
+  it('describes a wine with its pairing', () => {
+    const text = buildEmbeddingText({
+      name: 'Château test',
+      appellation: 'Pauillac',
+      wineType: 'RED',
+      wineCategory: 'REGULAR',
+      year: 2015,
+      pairing: JSON.stringify({
+        summary: 'Un rouge charpenté.',
+        dishes: ['Gigot d’agneau', 'Entrecôte'],
+        cheeses: ['Comté'],
+      }),
+    });
+    expect(text).toEqual(
+      'Château test, Pauillac, vin rouge, 2015\nUn rouge charpenté.\nAccords : Gigot d’agneau, Entrecôte\nFromages : Comté',
+    );
+    expect(
+      buildEmbeddingText({
+        name: 'Bulles',
+        wineType: 'CHAMPAGNE',
+        wineCategory: 'BRUT',
+        year: 2018,
+      }),
+    ).toEqual('Bulles, vin champagne, brut, 2018');
+  });
+
+  it('embeds a wine once, then again only when its text changes', async () => {
+    const wine = await createWine(db, 'Château agneau');
+    const provider = fakeProvider();
+    const index = createVectorIndex();
+    const handler = embeddingJobHandler(db, provider, index);
+
+    await handler({ wineId: wine.id });
+    await handler({ wineId: wine.id });
+    expect(provider.embed).toHaveBeenCalledTimes(1);
+    expect(index.size).toEqual(1);
+
+    await pairingServices(db).savePairing(
+      wine.id,
+      { summary: 'Pour le fromage', dishes: [], cheeses: ['Comté'] },
+      { name: 'fake' },
+    );
+    expect(await searchServices(db).getWineIdsToEmbed('fake-model')).toEqual([
+      wine.id,
+    ]);
+    await handler({ wineId: wine.id });
+    expect(provider.embed).toHaveBeenCalledTimes(2);
+    expect(await searchServices(db).getWineIdsToEmbed('fake-model')).toEqual(
+      [],
+    );
+
+    const [stored] = await searchServices(db).getEmbeddings('fake-model');
+    expect(stored.wineId).toEqual(wine.id);
+    expect(stored.vector).toBeInstanceOf(Float32Array);
+    expect(stored.vector.length).toEqual(KEYWORDS.length + 1);
+    // Another model means everything has to be embedded again.
+    expect(await searchServices(db).getWineIdsToEmbed('other')).toEqual([
+      wine.id,
+    ]);
+  });
+
+  it('ranks wines by meaning and drops unrelated ones', async () => {
+    const provider = fakeProvider();
+    const index = createVectorIndex();
+    index.set(1, await provider.embed('agneau'));
+    index.set(2, await provider.embed('agneau fromage'));
+    index.set(3, await provider.embed('poisson'));
+    const search = createSearcher(provider, index);
+
+    const results = await search('un vin pour un gigot d’agneau');
+    expect(results.map((result) => result.wineId)).toEqual([1, 2]);
+    expect(results[0].score).toBeGreaterThan(results[1].score);
+
+    // The query vector is cached.
+    const calls = provider.embed.mock.calls.length;
+    await search('Un vin pour un gigot d’agneau ');
+    expect(provider.embed.mock.calls.length).toEqual(calls);
+  });
+
+  it('queues stale wines on startup and processes them', async () => {
+    const wine = await createWine(db, 'Château poisson');
+    const provider = fakeProvider();
+    jest.useFakeTimers({ doNotFake: ['nextTick', 'setImmediate'] });
+    try {
+      const { worker, search } = await setupSearch(db, {}, { provider });
+      await worker.ready;
+      expect(await worker.processOne()).toEqual(true);
+      worker.stop();
+      const results = await search('poisson');
+      expect(results.map((result) => result.wineId)).toEqual([wine.id]);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('serves the results, or 503 when it is off', async () => {
+    const server = express();
+    app(
+      server,
+      db,
+      () => {},
+      { FILE_DIRECTORY: '/tmp' },
+      {
+        search: async (query) => [{ wineId: 4, score: 0.9, query }],
+      },
+    );
+    const res = await request(server)
+      .get(`${config.API_BASE_URL}${config.ROUTES.SEARCH}`)
+      .query({ q: 'gigot' });
+    expect(res.status).toEqual(200);
+    expect(res.body.results).toEqual([
+      { wineId: 4, score: 0.9, query: 'gigot' },
+    ]);
+
+    const off = express();
+    app(off, db, () => {}, { FILE_DIRECTORY: '/tmp' }, {});
+    const resOff = await request(off)
+      .get(`${config.API_BASE_URL}${config.ROUTES.SEARCH}`)
+      .query({ q: 'gigot' });
+    expect(resOff.status).toEqual(503);
+  });
+
+  it('lets each worker claim only its own job types', async () => {
+    const { enqueue, claimNextJob } = queueServices(db);
+    await enqueue('wine.pairing', { wineId: 1 });
+    await enqueue(EMBEDDING_JOB, { wineId: 1 });
+    const job = await claimNextJob([EMBEDDING_JOB]);
+    expect(job.type).toEqual(EMBEDDING_JOB);
+    expect(await claimNextJob([EMBEDDING_JOB])).toBeUndefined();
+    expect((await claimNextJob()).type).toEqual('wine.pairing');
+  });
+
+  it('runs e5 with its prefixes, and can be turned off', async () => {
+    const run = jest.fn(async () => ({ data: [0.6, 0.8] }));
+    const transformers = { env: {}, pipeline: jest.fn(async () => run) };
+    const provider = localEmbeddingProvider({
+      cacheDir: '/tmp/models',
+      loadTransformers: async () => transformers,
+    });
+    expect(Array.from(await provider.embed('gigot', 'query'))).toEqual([
+      expect.closeTo(0.6),
+      expect.closeTo(0.8),
+    ]);
+    await provider.embed('Château test');
+    expect(run.mock.calls.map(([text]) => text)).toEqual([
+      'query: gigot',
+      'passage: Château test',
+    ]);
+    expect(transformers.pipeline).toHaveBeenCalledTimes(1);
+    expect(transformers.env.cacheDir).toEqual('/tmp/models');
+
+    expect(createEmbeddingProvider({ GITM_SEMANTIC_SEARCH: 'off' })).toBeNull();
+    expect(
+      createEmbeddingProvider({ GITM_SEARCH_MIN_SCORE: '0.7' }).minScore,
+    ).toEqual(0.7);
+  });
+});

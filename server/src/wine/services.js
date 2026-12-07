@@ -62,9 +62,11 @@ const getCellar = (db) => async () => {
       b.wineId = w.id
       AND b._deleted = 0)
   ) as bottles,
-   (CASE WHEN f._deleted = '0' THEN 1 ELSE 0 END) AS isFavorite
+   (CASE WHEN f._deleted = '0' THEN 1 ELSE 0 END) AS isFavorite,
+   p.data AS pairing
     FROM wines AS w
     LEFT JOIN favorites AS f ON w.id = f.wineId
+    LEFT JOIN winePairings AS p ON w.id = p.wineId
     WHERE w.bottlesCount > 0
 `);
 

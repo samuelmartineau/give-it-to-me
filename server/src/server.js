@@ -12,6 +12,7 @@ import app from './app.js';
 import { updateDispatcher } from './updateDispatcher.js';
 import { ensureSchema } from './queue/schema.js';
 import { setupPairing } from './pairing/setup.js';
+import { setupSearch } from './search/setup.js';
 const PORT = process.env.GITM_SERVER_PORT || 3000;
 
 const SERVER_VARIABLES = {
@@ -44,9 +45,15 @@ const serverHttp = createServer(server);
 
 const { updateClients } = updateDispatcher(serverHttp, db);
 
-const { onWineAdded } = setupPairing(db, updateClients);
+// The text of a wine changes with its pairing: re-embed it once saved.
+const { search, onWineChanged } = await setupSearch(db);
+const pairing = setupPairing(db, updateClients, process.env, onWineChanged);
 
-app(server, db, updateClients, SERVER_VARIABLES, { onWineAdded });
+const onWineAdded = async (wineId) => {
+  await Promise.all([pairing.onWineAdded(wineId), onWineChanged(wineId)]);
+};
+
+app(server, db, updateClients, SERVER_VARIABLES, { onWineAdded, search });
 
 serverHttp.listen(PORT, () => {
   logger.info(`🚀  Server started on http://localhost:${PORT}`);

@@ -8,12 +8,24 @@ import {
   syncUrlParams,
   getSearchResult,
   updateInputFilter,
+  searchSemantic,
+  isSemanticPending,
   RootState,
 } from '@/store';
+import {
+  parseQuery,
+  removeDetected,
+  DetectedFilter,
+} from '@/store/search/queryParser';
 import { TextField } from '@/components/Toolkit';
 import SearchFiltersButton from './Filters/SearchFiltersButton';
 import SelectedFiltersChips from './Filters/SelectedFiltersChips';
 import EmptyResults from './EmptyResults';
+import RelatedWines from './RelatedWines';
+import DetectedFilters from './DetectedFilters';
+
+// Pause in the typing before asking the server for the semantic results.
+const SEMANTIC_DELAY_MS = 350;
 import { SearchParams } from '@/routes/search';
 
 const Bar = styled.div`
@@ -56,7 +68,9 @@ const Hint = styled.p`
 export const Search: React.FC = () => {
   const dispatch = useDispatch();
   const navigate = useNavigate({ from: '/search' });
-  const { wineIds, approximate } = useSelector(getSearchResult);
+  const { wineIds, approximate, detected, semanticQuery } =
+    useSelector(getSearchResult);
+  const semanticLoading = useSelector(isSemanticPending);
   const count = wineIds.length;
   const name = useSelector((state: RootState) => state.search.name);
   const searchParams = useSearch({ from: '/search' });
@@ -67,14 +81,28 @@ export const Search: React.FC = () => {
     dispatch(syncUrlParams(searchParams));
   }, [searchParams, dispatch]);
 
-  const onNameChange = (event: React.ChangeEvent<HTMLInputElement>) => {
-    const value = event.currentTarget.value;
+  useEffect(() => {
+    if (!semanticQuery) return;
+    const timer = window.setTimeout(() => {
+      //@ts-ignore
+      dispatch(searchSemantic(semanticQuery));
+    }, SEMANTIC_DELAY_MS);
+    return () => window.clearTimeout(timer);
+  }, [semanticQuery, dispatch]);
+
+  const setName = (value: string) => {
     dispatch(updateInputFilter({ name: 'name', value }));
     navigate({
       search: (prev: SearchParams) => ({ ...prev, name: value || undefined }),
       replace: true,
     });
   };
+
+  const onNameChange = (event: React.ChangeEvent<HTMLInputElement>) =>
+    setName(event.currentTarget.value);
+
+  const onRemoveDetected = (filter: DetectedFilter) =>
+    setName(removeDetected(parseQuery(name), filter));
 
   return (
     <div>
@@ -85,23 +113,30 @@ export const Search: React.FC = () => {
             type="search"
             value={name ?? ''}
             onChange={onNameChange}
-            placeholder="Nom, appellation, millésime…"
-            aria-label="Rechercher un vin par nom, appellation ou millésime"
+            placeholder="Un vin, un plat, une envie…"
+            aria-label="Rechercher un vin par nom, appellation, millésime ou plat"
           />
         </SearchBox>
         <SearchFiltersButton />
       </Bar>
+      <DetectedFilters detected={detected} onRemove={onRemoveDetected} />
       <SelectedFiltersChips />
-      <Count>
-        {count} vin{count > 1 && 's'} trouvé{count > 1 && 's'}
-      </Count>
-      {approximate && (
-        <Hint>
-          Aucun résultat exact pour « {name} », voici les vins qui s’en
-          rapprochent.
-        </Hint>
+      {(count > 0 || !semanticQuery) && (
+        <>
+          <Count>
+            {count} vin{count > 1 && 's'} trouvé{count > 1 && 's'}
+          </Count>
+          {approximate && (
+            <Hint>
+              Aucun résultat exact pour « {name} », voici les vins qui s’en
+              rapprochent.
+            </Hint>
+          )}
+        </>
       )}
       <WinesList />
+      <RelatedWines hasTextResults={count > 0} />
+      {semanticLoading && <Hint>Recherche par le sens…</Hint>}
       <EmptyResults />
     </div>
   );

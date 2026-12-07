@@ -20,6 +20,7 @@ export {
   updateInputFilter,
 } from './search/search.actions';
 export { setCellar } from './wines/wines.actions';
+export { searchSemantic } from './semantic/semantic.actions';
 export {
   getWineFamilies,
   createWineFamily,
