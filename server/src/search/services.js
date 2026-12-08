@@ -206,21 +206,28 @@ export function createVectorIndex() {
     get size() {
       return wines.size;
     },
+    // A wine's score is its best match: the wine as a whole, or one of the
+    // dishes and cheeses it goes with. Whole-wine scores barely differ from
+    // one wine to another (0.57 to 0.65 for "poisson"); the pairing items
+    // are what tells them apart.
     // A wine is left out when something it should not be served with is
-    // closer to the query than both the wine and everything it goes with:
-    // "crustacés" drops a red to avoid with seafood, but "poisson" keeps a
-    // white for grilled fish even if smoked fish is on its list to avoid.
-    search(query, { limit = 10, minScore = 0 } = {}) {
+    // closer to the query than that: "crustacés" drops a red to avoid with
+    // seafood, but "poisson" keeps a white for grilled fish even if smoked
+    // fish is on its list to avoid.
+    // Only the wines within `window` of the best one are kept, so that a
+    // clear match is not drowned in wines that are merely as close as usual.
+    search(query, { limit = 10, minScore = 0, window = Infinity } = {}) {
       const results = [];
       for (const [wineId, { vector, goesWith, avoid }] of wines) {
         if (vector.length !== query.length) continue;
-        const score = dot(query, vector);
+        const score = Math.max(dot(query, vector), bestScore(query, goesWith));
         if (score < minScore) continue;
-        const support = Math.max(score, bestScore(query, goesWith));
-        if (bestScore(query, avoid) > support) continue;
+        if (bestScore(query, avoid) > score) continue;
         results.push({ wineId, score });
       }
-      return results.sort((a, b) => b.score - a.score).slice(0, limit);
+      results.sort((a, b) => b.score - a.score);
+      const floor = results.length ? results[0].score - window : 0;
+      return results.filter(({ score }) => score >= floor).slice(0, limit);
     },
   };
 }
@@ -267,7 +274,14 @@ export const embeddingJobHandler =
  * Embeds the user's query (with a small cache: the same search is often typed
  * again) and returns the closest wines.
  */
-export function createSearcher(provider, index, { cacheSize = 100 } = {}) {
+// Results more than this below the best one are not shown.
+const SCORE_WINDOW = 0.04;
+
+export function createSearcher(
+  provider,
+  index,
+  { cacheSize = 100, window = SCORE_WINDOW } = {},
+) {
   const cache = new Map();
   const embedQuery = async (query) => {
     const key = query.trim().toLowerCase();
@@ -287,6 +301,10 @@ export function createSearcher(provider, index, { cacheSize = 100 } = {}) {
 
   return async (query, { limit = 12 } = {}) => {
     const vector = await embedQuery(query);
-    return index.search(vector, { limit, minScore: provider.minScore });
+    return index.search(vector, {
+      limit,
+      minScore: provider.minScore,
+      window,
+    });
   };
 }

@@ -145,13 +145,32 @@ describe('Semantic search', () => {
       goesWith: await embed('poisson'),
       avoid: await embed('poisson fromage'),
     });
-    const search = createSearcher(provider, index);
+    const search = createSearcher(provider, index, { window: Infinity });
     expect((await search('poisson')).map((r) => r.wineId).sort()).toEqual([
       2, 3,
     ]);
     expect((await search('agneau')).map((r) => r.wineId).sort()).toEqual([
       1, 3,
     ]);
+  });
+
+  it('ranks a wine by its best pairing item, and keeps only the clear matches', async () => {
+    const provider = fakeProvider();
+    const index = createVectorIndex();
+    const embed = (text) => provider.embed(text);
+    // The whole wine is only loosely about fish, its pairing says so clearly.
+    index.set(1, await embed('agneau fromage poisson'), {
+      goesWith: await embed('poisson'),
+    });
+    index.set(2, await embed('agneau poisson'));
+    const search = createSearcher(provider, index);
+    const results = await search('poisson');
+    expect(results.map((r) => r.wineId)).toEqual([1]);
+    expect(results[0].score).toBeCloseTo(1, 3);
+    const all = await createSearcher(provider, index, { window: Infinity })(
+      'poisson',
+    );
+    expect(all.map((r) => r.wineId)).toEqual([1, 2]);
   });
 
   it('embeds each pairing item, and drops them when the pairing loses them', async () => {
@@ -199,7 +218,7 @@ describe('Semantic search', () => {
     index.set(1, await provider.embed('agneau'));
     index.set(2, await provider.embed('agneau fromage'));
     index.set(3, await provider.embed('poisson'));
-    const search = createSearcher(provider, index);
+    const search = createSearcher(provider, index, { window: Infinity });
 
     const results = await search('un vin pour un gigot d’agneau');
     expect(results.map((result) => result.wineId)).toEqual([1, 2]);

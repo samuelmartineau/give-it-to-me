@@ -45,15 +45,16 @@ for (const query of process.argv.slice(2)) {
   embeddings
     .map((e) => ({
       ...e,
-      score: dot(vector, e.vector),
+      wine: dot(vector, e.vector),
       goes: best(vector, e.goesWith),
       avoidScore: best(vector, e.avoid),
     }))
+    .map((e) => ({ ...e, score: Math.max(e.wine, e.goes) }))
     .sort((a, b) => b.score - a.score)
     .slice(0, 12)
     .forEach((e) =>
       console.log(
-        `${kept.has(e.wineId) ? '✓' : '✗'} ${fmt(e.score)} | ${fmt(e.goes)} | ${fmt(e.avoidScore)}  ${names[e.wineId]}`,
+        `${kept.has(e.wineId) ? '✓' : '✗'} ${fmt(e.wine)} | ${fmt(e.goes)} | ${fmt(e.avoidScore)}  ${names[e.wineId]}`,
       ),
     );
 }
