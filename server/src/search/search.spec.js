@@ -59,6 +59,12 @@ async function createWine(db, name, familyName = 'Pauillac') {
   });
 }
 
+const createSearcherFor = async (stored, provider, query) => {
+  const index = createVectorIndex();
+  index.set(stored.wineId, stored.vector, stored.avoidVector);
+  return createSearcher({ ...provider, minScore: 0 }, index)(query);
+};
+
 describe('Semantic search', () => {
   let db;
 
@@ -153,7 +159,7 @@ describe('Semantic search', () => {
         summary: '',
         dishes: ['Gigot d’agneau'],
         cheeses: [],
-        avoid: ['Poisson cru'],
+        avoid: ['Poisson cru', 'Fromage de chèvre'],
       },
       { name: 'fake' },
     );
@@ -161,9 +167,15 @@ describe('Semantic search', () => {
     expect(provider.embed.mock.calls.map(([text]) => text)).toEqual([
       'Château test, Pauillac, vin rouge, 2015\nAccords : Gigot d’agneau',
       'À éviter avec : Poisson cru',
+      'À éviter avec : Fromage de chèvre',
     ]);
     let [stored] = await searchServices(db).getEmbeddings('fake-model');
     expect(stored.avoidVector).toBeInstanceOf(Float32Array);
+    // Both items, one after the other.
+    expect(stored.avoidVector.length).toEqual(stored.vector.length * 2);
+    await expect(
+      createSearcherFor(stored, provider, 'fromage').then((r) => r.length),
+    ).resolves.toEqual(0);
 
     await pairingServices(db).savePairing(
       wine.id,
