@@ -41,26 +41,35 @@ export function buildEmbeddingText(wine) {
   return lines.filter(Boolean).join('\n');
 }
 
-// What a wine should not be served with, one text per item, each embedded on
-// its own: a search close to one of them must not propose the wine
-// ("crustacés" for a wine to avoid with seafood). One vector for the whole
-// list would be watered down by its unrelated items.
-export function buildAvoidTexts(wine) {
-  const avoid = parsePairing(wine.pairing)?.avoid ?? [];
-  return avoid
-    .filter((item) => typeof item === 'string' && item.trim())
-    .map((item) => `À éviter avec : ${item}`);
+// The pairing's items, one text each, each embedded on its own (one vector
+// for a whole list would be watered down by its unrelated items):
+// - what the wine goes with (dishes and cheeses);
+// - what it should not be served with: a search close to one of them must
+//   not propose the wine ("crustacés" for a red to avoid with seafood),
+//   unless something it goes with is even closer.
+export function buildPairingTexts(wine) {
+  const pairing = parsePairing(wine.pairing);
+  const clean = (items) =>
+    (items ?? []).filter((item) => typeof item === 'string' && item.trim());
+  return {
+    goesWith: [...clean(pairing?.dishes), ...clean(pairing?.cheeses)].map(
+      (item) => `Se marie avec : ${item}`,
+    ),
+    avoid: clean(pairing?.avoid).map((item) => `À éviter avec : ${item}`),
+  };
 }
 
 // Hash of everything embedded for a wine: when it changes, all its vectors
 // are computed again. The version tag forces it after a change of method.
-const hashWine = (model, wine) =>
-  hashText(
+const hashWine = (model, wine) => {
+  const { goesWith, avoid } = buildPairingTexts(wine);
+  return hashText(
     model,
-    [buildEmbeddingText(wine), ...buildAvoidTexts(wine), 'avoid-items'].join(
+    [buildEmbeddingText(wine), ...goesWith, '--', ...avoid, 'items-v2'].join(
       '\n',
     ),
   );
+};
 
 export const hashText = (model, text) =>
   crypto.createHash('sha256').update(`${model}\n${text}`).digest('hex');
@@ -90,20 +99,26 @@ const getStoredHash = (db) => async (wineId) => {
   return row?.textHash;
 };
 
-// vector: the vectors of all the items to avoid, one after the other.
-const saveAvoidEmbedding = (db) => (wineId, model, vector) =>
-  vector
-    ? db.runAsync(
-        `INSERT INTO wineAvoidEmbeddings (wineId, model, vector)
-         VALUES ($wineId, $model, $vector)
-         ON CONFLICT(wineId) DO UPDATE SET
-           model = excluded.model,
-           vector = excluded.vector`,
-        { $wineId: wineId, $model: model, $vector: toBlob(vector) },
-      )
-    : db.runAsync('DELETE FROM wineAvoidEmbeddings WHERE wineId = $wineId', {
+// vectors: the vectors of all the items of a kind ('goesWith' or 'avoid'),
+// one after the other, or null when there is none.
+const saveItemEmbeddings = (db) => async (wineId, model, kind, vectors) => {
+  await db.runAsync(
+    'DELETE FROM wineItemEmbeddings WHERE wineId = $wineId AND kind = $kind',
+    { $wineId: wineId, $kind: kind },
+  );
+  if (vectors) {
+    await db.runAsync(
+      `INSERT INTO wineItemEmbeddings (wineId, kind, model, vectors)
+       VALUES ($wineId, $kind, $model, $vectors)`,
+      {
         $wineId: wineId,
-      });
+        $kind: kind,
+        $model: model,
+        $vectors: toBlob(vectors),
+      },
+    );
+  }
+};
 
 const saveEmbedding = (db) => (wineId, model, textHash, vector) =>
   db.runAsync(
@@ -125,17 +140,20 @@ const saveEmbedding = (db) => (wineId, model, textHash, vector) =>
 // Vectors computed with the given model, to fill the in-memory index.
 const getEmbeddings = (db) => async (model) => {
   const rows = await db.allAsync(
-    `SELECT e.wineId, e.vector, a.vector AS avoidVector
+    `SELECT e.wineId, e.vector, g.vectors AS goesWith, a.vectors AS avoid
      FROM wineEmbeddings AS e
-     LEFT JOIN wineAvoidEmbeddings AS a
-       ON a.wineId = e.wineId AND a.model = e.model
+     LEFT JOIN wineItemEmbeddings AS g
+       ON g.wineId = e.wineId AND g.kind = 'goesWith' AND g.model = e.model
+     LEFT JOIN wineItemEmbeddings AS a
+       ON a.wineId = e.wineId AND a.kind = 'avoid' AND a.model = e.model
      WHERE e.model = $model`,
     { $model: model },
   );
   return rows.map((row) => ({
     wineId: row.wineId,
     vector: fromBlob(row.vector),
-    avoidVector: row.avoidVector ? fromBlob(row.avoidVector) : null,
+    goesWith: row.goesWith ? fromBlob(row.goesWith) : null,
+    avoid: row.avoid ? fromBlob(row.avoid) : null,
   }));
 };
 
@@ -156,60 +174,50 @@ export const searchServices = (db) => ({
   getWineForEmbedding: getWineForEmbedding(db),
   getStoredHash: getStoredHash(db),
   saveEmbedding: saveEmbedding(db),
-  saveAvoidEmbedding: saveAvoidEmbedding(db),
+  saveItemEmbeddings: saveItemEmbeddings(db),
   getEmbeddings: getEmbeddings(db),
   getWineIdsToEmbed: getWineIdsToEmbed(db),
 });
 
 /**
- * All the vectors in memory: a few hundred wines take a few hundred KB, and
- * comparing them all takes well under a millisecond. No vector database.
+ * All the vectors in memory: a few hundred wines take a few MB, and
+ * comparing them all takes a few milliseconds. No vector database.
  */
-// A wine is also left out when an item to avoid scores almost as well as
-// the wine itself.
-const AVOID_MARGIN = 0.02;
-
 export function createVectorIndex() {
-  const vectors = new Map();
-  // Per wine, the vectors of its items to avoid, one after the other.
-  const avoidVectors = new Map();
+  const wines = new Map();
   const dot = (a, b, offset = 0) => {
     let score = 0;
     for (let i = 0; i < a.length; i++) score += a[i] * b[offset + i];
     return score;
   };
-  // Similarity of the query with the closest item to avoid.
-  const avoidScore = (query, avoid) => {
-    if (!avoid || avoid.length % query.length) return -Infinity;
+  // Similarity of the query with the closest of several vectors stored one
+  // after the other.
+  const bestScore = (query, vectors) => {
+    if (!vectors || vectors.length % query.length) return -Infinity;
     let best = -Infinity;
-    for (let offset = 0; offset < avoid.length; offset += query.length) {
-      best = Math.max(best, dot(query, avoid, offset));
+    for (let offset = 0; offset < vectors.length; offset += query.length) {
+      best = Math.max(best, dot(query, vectors, offset));
     }
     return best;
   };
   return {
-    set: (wineId, vector, avoidVector = null) => {
-      vectors.set(wineId, vector);
-      if (avoidVector) avoidVectors.set(wineId, avoidVector);
-      else avoidVectors.delete(wineId);
-    },
+    set: (wineId, vector, { goesWith = null, avoid = null } = {}) =>
+      wines.set(wineId, { vector, goesWith, avoid }),
     get size() {
-      return vectors.size;
+      return wines.size;
     },
-    // A wine is left out when the query is (almost) as close to something it
-    // should not be served with as to the wine itself.
+    // A wine is left out when something it should not be served with is
+    // closer to the query than both the wine and everything it goes with:
+    // "crustacés" drops a red to avoid with seafood, but "poisson" keeps a
+    // white for grilled fish even if smoked fish is on its list to avoid.
     search(query, { limit = 10, minScore = 0 } = {}) {
       const results = [];
-      for (const [wineId, vector] of vectors) {
+      for (const [wineId, { vector, goesWith, avoid }] of wines) {
         if (vector.length !== query.length) continue;
         const score = dot(query, vector);
         if (score < minScore) continue;
-        if (
-          avoidScore(query, avoidVectors.get(wineId)) >=
-          score - AVOID_MARGIN
-        ) {
-          continue;
-        }
+        const support = Math.max(score, bestScore(query, goesWith));
+        if (bestScore(query, avoid) > support) continue;
         results.push({ wineId, score });
       }
       return results.sort((a, b) => b.score - a.score).slice(0, limit);
@@ -229,16 +237,30 @@ export const embeddingJobHandler =
     const textHash = hashWine(provider.model, wine);
     if ((await services.getStoredHash(wineId)) === textHash) return;
     const vector = await provider.embed(buildEmbeddingText(wine), 'passage');
-    const avoidParts = [];
-    for (const avoidText of buildAvoidTexts(wine)) {
-      avoidParts.push(await provider.embed(avoidText, 'passage'));
+    const { goesWith, avoid } = buildPairingTexts(wine);
+    const embedAll = async (texts) => {
+      const parts = [];
+      for (const text of texts) {
+        parts.push(await provider.embed(text, 'passage'));
+      }
+      return parts.length
+        ? Float32Array.from(parts.flatMap((part) => Array.from(part)))
+        : null;
+    };
+    const items = {
+      goesWith: await embedAll(goesWith),
+      avoid: await embedAll(avoid),
+    };
+    for (const kind of ['goesWith', 'avoid']) {
+      await services.saveItemEmbeddings(
+        wineId,
+        provider.model,
+        kind,
+        items[kind],
+      );
     }
-    const avoidVector = avoidParts.length
-      ? Float32Array.from(avoidParts.flatMap((part) => Array.from(part)))
-      : null;
-    await services.saveAvoidEmbedding(wineId, provider.model, avoidVector);
     await services.saveEmbedding(wineId, provider.model, textHash, vector);
-    index.set(wineId, vector, avoidVector);
+    index.set(wineId, vector, items);
   };
 
 /**

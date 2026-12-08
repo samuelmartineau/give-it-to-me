@@ -98,7 +98,7 @@ describe('Get Transaction suite test', () => {
 
     expect(status).toEqual(200);
     expect(body.transactions).toHaveLength(2);
-    expect(body.transactions.find(t => t.wineId === wine.id)).toMatchObject({
+    expect(body.transactions.find((t) => t.wineId === wine.id)).toMatchObject({
       wineId: wine.id,
       type: 'ADDED',
     });
@@ -199,7 +199,7 @@ describe('Get Transaction suite test', () => {
 
     expect(status).toEqual(200);
     expect(body.transactions).toHaveLength(4);
-    expect(body.transactions.filter(t => t.wineId !== null)).toHaveLength(2);
+    expect(body.transactions.filter((t) => t.wineId !== null)).toHaveLength(2);
     expect(body.pagination.total).toEqual(4);
   });
 });
