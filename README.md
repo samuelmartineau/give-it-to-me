@@ -127,7 +127,7 @@ GITM_DB_FILE=/db_v1.db npm run backfill:pairings --prefix server
 
 ### Semantic search
 
-The search bar understands queries such as "un rouge pour un gigot". Each wine in stock is described by a short text (name, appellation, colour, category, vintage and the dishes and cheeses of its pairing), turned into a vector by Google's `gemini-embedding-001` through Vertex AI, with the same service account as the food pairings (`GITM_VERTEX_CREDENTIALS`, role "Vertex AI User"). Each search embeds the query with one Vertex call; nothing heavy runs on the server.
+The search bar understands queries such as "un rouge pour un gigot". Each wine in stock is described by a short text (name, appellation, colour, category, vintage and the dishes and cheeses of its pairing), turned into a vector by Google's `gemini-embedding-001` through Vertex AI, with the same service account as the food pairings (`GITM_VERTEX_CREDENTIALS`, role "Vertex AI User"). Each search embeds the query with one Vertex call; nothing heavy runs on the server. The foods a wine should be avoided with (the « À éviter » list of its pairing) get their own vector: a wine is never proposed when the query is closer to that list than to the wine itself, or names one of its items.
 
 Vectors are computed by `wine.embedding` jobs in the same `jobs` table, when a wine is added and again when its pairing is saved, and stored in `wineEmbeddings`. On start, the server queues every wine in stock whose vector is missing or out of date (changed text or model), so no backfill command is needed. All vectors are kept in memory and compared at each search (a few hundred wines take well under a millisecond). Changing the model re-embeds every wine on the next start.
 

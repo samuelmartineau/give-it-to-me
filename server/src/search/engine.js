@@ -69,13 +69,11 @@ const matchesDetected = (wine, detected) => {
   );
 };
 
-// Why a semantic result was proposed: a dish or cheese of its pairing that
-// shares a word with the query.
-export const getPairingReason = (pairing, textTokens) => {
-  if (!pairing) return null;
+// The first item that shares a word with the query (same first 5 letters,
+// to tolerate plurals and small variations).
+const findMatchingItem = (items, textTokens) => {
   const tokens = textTokens.filter((token) => token.length >= 4);
-  const items = [...(pairing.dishes ?? []), ...(pairing.cheeses ?? [])];
-  const match = items.find((item) =>
+  return items.find((item) =>
     normalize(item)
       .split(' ')
       .some(
@@ -88,8 +86,22 @@ export const getPairingReason = (pairing, textTokens) => {
           ),
       ),
   );
+};
+
+// Why a semantic result was proposed: a dish or cheese of its pairing that
+// shares a word with the query.
+export const getPairingReason = (pairing, textTokens) => {
+  if (!pairing) return null;
+  const match = findMatchingItem(
+    [...(pairing.dishes ?? []), ...(pairing.cheeses ?? [])],
+    textTokens,
+  );
   return match ? `Accord : ${match}` : null;
 };
+
+// True when the query names something the wine should not be served with.
+export const isAvoided = (pairing, textTokens) =>
+  !!findMatchingItem(pairing?.avoid ?? [], textTokens);
 
 /**
  * The whole wine search, in one place:
@@ -177,7 +189,12 @@ export async function searchWines(
         `🔎  "${query.trim()}": ${results.length} semantic result(s) over the threshold, best ${results[0]?.score?.toFixed(3) ?? '-'}`,
       );
       response.related = results
-        .filter(({ wineId }) => allowed.has(wineId) && !found.has(wineId))
+        .filter(
+          ({ wineId }) =>
+            allowed.has(wineId) &&
+            !found.has(wineId) &&
+            !isAvoided(allowed.get(wineId).pairing, textTokens),
+        )
         .slice(0, MAX_RELATED)
         .map(({ wineId, score }) => ({
           wineId,
