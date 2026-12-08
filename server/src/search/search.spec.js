@@ -11,7 +11,8 @@ import { queueServices } from '../queue/queue.js';
 import { pairingServices } from '../pairing/services.js';
 import {
   createEmbeddingProvider,
-  localEmbeddingProvider,
+  vertexEmbeddingProvider,
+  vertexEmbeddingUrl,
 } from './providers.js';
 import {
   EMBEDDING_JOB,
@@ -302,28 +303,76 @@ describe('Semantic search', () => {
     expect((await claimNextJob()).type).toEqual('wine.pairing');
   });
 
-  it('runs e5 with its prefixes, and can be turned off', async () => {
-    const run = jest.fn(async () => ({ data: [0.6, 0.8] }));
-    const transformers = { env: {}, pipeline: jest.fn(async () => run) };
-    const provider = localEmbeddingProvider({
-      cacheDir: '/tmp/models',
-      loadTransformers: async () => transformers,
+  it('embeds through Vertex with the service account', async () => {
+    const fetchImpl = jest.fn(async () => ({
+      ok: true,
+      json: async () => ({ predictions: [{ embeddings: { values: [3, 4] } }] }),
+    }));
+    const provider = vertexEmbeddingProvider({
+      keyFile: '/etc/sa.json',
+      fetchImpl,
+      loadAccount: async () => ({
+        projectId: 'my-project',
+        client: { getAccessToken: async () => ({ token: 'tok' }) },
+      }),
     });
-    expect(Array.from(await provider.embed('gigot', 'query'))).toEqual([
+    const vector = await provider.embed('gigot', 'query');
+    expect(Array.from(vector)).toEqual([
       expect.closeTo(0.6),
       expect.closeTo(0.8),
     ]);
     await provider.embed('Château test');
-    expect(run.mock.calls.map(([text]) => text)).toEqual([
-      'query: gigot',
-      'passage: Château test',
-    ]);
-    expect(transformers.pipeline).toHaveBeenCalledTimes(1);
-    expect(transformers.env.cacheDir).toEqual('/tmp/models');
 
-    expect(createEmbeddingProvider({ GITM_SEMANTIC_SEARCH: 'off' })).toBeNull();
+    const [url, options] = fetchImpl.mock.calls[0];
+    expect(url).toEqual(
+      'https://europe-west1-aiplatform.googleapis.com/v1/projects/my-project/locations/europe-west1/publishers/google/models/gemini-embedding-001:predict',
+    );
+    expect(options.headers.Authorization).toEqual('Bearer tok');
+    expect(JSON.parse(options.body)).toEqual({
+      instances: [{ content: 'gigot', task_type: 'RETRIEVAL_QUERY' }],
+      parameters: { outputDimensionality: 768, autoTruncate: true },
+    });
     expect(
-      createEmbeddingProvider({ GITM_SEARCH_MIN_SCORE: '0.7' }).minScore,
-    ).toEqual(0.7);
+      JSON.parse(fetchImpl.mock.calls[1][1].body).instances[0].task_type,
+    ).toEqual('RETRIEVAL_DOCUMENT');
+  });
+
+  it('reports Vertex errors', async () => {
+    const provider = vertexEmbeddingProvider({
+      keyFile: '/etc/sa.json',
+      fetchImpl: async () => ({
+        ok: false,
+        status: 403,
+        text: async () => 'Permission denied',
+      }),
+      loadAccount: async () => ({
+        projectId: 'p',
+        client: { getAccessToken: async () => ({ token: 't' }) },
+      }),
+    });
+    await expect(provider.embed('x')).rejects.toThrow(
+      'Vertex embeddings 403: Permission denied',
+    );
+  });
+
+  it('is on only with Vertex credentials', () => {
+    expect(createEmbeddingProvider({})).toBeNull();
+    expect(
+      createEmbeddingProvider({
+        GITM_VERTEX_CREDENTIALS: '/etc/sa.json',
+        GITM_SEMANTIC_SEARCH: 'off',
+      }),
+    ).toBeNull();
+    const provider = createEmbeddingProvider({
+      GITM_VERTEX_CREDENTIALS: '/etc/sa.json',
+      GITM_SEARCH_MIN_SCORE: '0.7',
+    });
+    expect(provider.name).toEqual('vertex');
+    expect(provider.minScore).toEqual(0.7);
+    expect(
+      vertexEmbeddingUrl({ project: 'p', location: 'global', model: 'm' }),
+    ).toEqual(
+      'https://aiplatform.googleapis.com/v1/projects/p/locations/global/publishers/google/models/m:predict',
+    );
   });
 });

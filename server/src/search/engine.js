@@ -6,6 +6,7 @@ import {
   tokenize,
 } from './textMatch.js';
 import { parseQuery } from './queryParser.js';
+import logger from '../utils/logger.js';
 
 const MAX_RELATED = 12;
 
@@ -171,6 +172,10 @@ export async function searchWines(
       const found = new Set(response.wineIds);
       const allowed = new Map(candidates.map((wine) => [wine.id, wine]));
       const results = await semanticSearch(query.trim());
+      // One line per search, to check the threshold against real queries.
+      logger.info(
+        `🔎  "${query.trim()}": ${results.length} semantic result(s) over the threshold, best ${results[0]?.score?.toFixed(3) ?? '-'}`,
+      );
       response.related = results
         .filter(({ wineId }) => allowed.has(wineId) && !found.has(wineId))
         .slice(0, MAX_RELATED)

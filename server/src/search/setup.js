@@ -22,7 +22,9 @@ export async function setupSearch(
   const { enqueue } = queueServices(db);
 
   if (!provider) {
-    logger.warn('Semantic search off (GITM_SEMANTIC_SEARCH=off)');
+    logger.warn(
+      'Semantic search off: no GITM_VERTEX_CREDENTIALS, or GITM_SEMANTIC_SEARCH=off',
+    );
     return { search: null, onWineChanged: async () => {}, worker: null };
   }
 
@@ -51,11 +53,11 @@ export async function setupSearch(
   }
   worker.kick();
 
-  // Load the model now rather than on the first search.
+  // Check access to Vertex now rather than on the first search.
   provider
     .embed('vin', 'query')
     .catch((error) =>
-      logger.error(`Embedding model not ready: ${error.message}`),
+      logger.error(`Vertex embeddings not reachable: ${error.message}`),
     );
 
   logger.info(

@@ -1,73 +1,117 @@
-import os from 'os';
-import path from 'path';
+import { loadServiceAccount } from '../pairing/vertex.js';
 
-// The embedding model runs inside the server process, on the CPU: no
-// external service. It turns texts into normalised vectors; `kind` tells a
-// stored wine description ("passage") from a user's search ("query").
+// Turns texts into normalised vectors with Google's embedding model through
+// Vertex AI, with the same service account as the food pairing. `kind` tells
+// a stored wine description ("passage") from a user's search ("query"): the
+// model encodes them differently.
 
-export const DEFAULT_LOCAL_MODEL = 'Xenova/multilingual-e5-small';
+export const DEFAULT_EMBEDDING_MODEL = 'gemini-embedding-001';
+// Embedding models are served by regional endpoints.
+export const DEFAULT_EMBEDDING_LOCATION = 'europe-west1';
+const DIMENSIONS = 768;
 
-// Cosine similarity under which a wine is not shown as related. e5 scores
-// sit high (unrelated texts are often around 0.75), GITM_SEARCH_MIN_SCORE
-// overrides it.
-export const DEFAULT_MIN_SCORE = 0.8;
+// Cosine similarity under which a wine is not shown as related.
+// GITM_SEARCH_MIN_SCORE overrides it (see `npm run search:probe`).
+export const DEFAULT_MIN_SCORE = 0.6;
 
-/**
- * multilingual-e5-small through transformers.js (ONNX runtime). About 120 MB
- * of quantised model, downloaded once into cacheDir on first use, and
- * 200-300 MB of RAM once loaded. The model loads lazily.
- */
-export function localEmbeddingProvider({
-  model = DEFAULT_LOCAL_MODEL,
-  cacheDir = path.join(os.homedir(), '.cache', 'gitm-models'),
+export const normalizeVector = (values) => {
+  const vector = Float32Array.from(values);
+  let norm = 0;
+  for (const value of vector) norm += value * value;
+  norm = Math.sqrt(norm) || 1;
+  for (let i = 0; i < vector.length; i++) vector[i] /= norm;
+  return vector;
+};
+
+export function vertexEmbeddingUrl({ project, location, model }) {
+  const host =
+    location === 'global'
+      ? 'aiplatform.googleapis.com'
+      : `${location}-aiplatform.googleapis.com`;
+  return `https://${host}/v1/projects/${project}/locations/${location}/publishers/google/models/${model}:predict`;
+}
+
+export function vertexEmbeddingProvider({
+  keyFile,
+  project,
+  location = DEFAULT_EMBEDDING_LOCATION,
+  model = DEFAULT_EMBEDDING_MODEL,
   minScore = DEFAULT_MIN_SCORE,
-  loadTransformers = () => import('@huggingface/transformers'),
-} = {}) {
-  let extractor = null;
-  const getExtractor = () => {
-    extractor ??= (async () => {
-      const transformers = await loadTransformers();
-      transformers.env.cacheDir = cacheDir;
-      return transformers.pipeline('feature-extraction', model, {
-        dtype: 'q8',
-      });
-    })().catch((error) => {
-      // Let a later call try again (network down during the download…).
-      extractor = null;
-      throw error;
-    });
-    return extractor;
+  fetchImpl = fetch,
+  loadAccount = loadServiceAccount,
+}) {
+  let account = null;
+  const getAccount = async () => {
+    account ??= await loadAccount(keyFile);
+    return account;
   };
 
   return {
-    name: 'local',
+    name: 'vertex',
     model,
     minScore,
-    // No rate limit: jobs can follow each other quickly.
-    delayMs: 50,
+    // Pause between two embedding jobs, to stay well under the quota.
+    delayMs: 500,
     async embed(text, kind = 'passage') {
-      const run = await getExtractor();
-      // e5 models expect these prefixes.
-      const prefix = kind === 'query' ? 'query' : 'passage';
-      const output = await run(`${prefix}: ${text}`, {
-        pooling: 'mean',
-        normalize: true,
-      });
-      return Float32Array.from(output.data);
+      const { client, projectId } = await getAccount();
+      // The JWT client caches the access token and refreshes it when needed.
+      const { token } = await client.getAccessToken();
+      const response = await fetchImpl(
+        vertexEmbeddingUrl({ project: project || projectId, location, model }),
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({
+            instances: [
+              {
+                content: text,
+                task_type:
+                  kind === 'query' ? 'RETRIEVAL_QUERY' : 'RETRIEVAL_DOCUMENT',
+              },
+            ],
+            parameters: {
+              outputDimensionality: DIMENSIONS,
+              autoTruncate: true,
+            },
+          }),
+        },
+      );
+      if (!response.ok) {
+        const body = await response.text();
+        throw new Error(
+          `Vertex embeddings ${response.status}: ${body.slice(0, 500)}`,
+        );
+      }
+      const data = await response.json();
+      const values = data?.predictions?.[0]?.embeddings?.values;
+      if (!values?.length) {
+        throw new Error(
+          `Vertex embeddings returned no vector: ${JSON.stringify(data).slice(0, 500)}`,
+        );
+      }
+      // Vectors shorter than the model's full size are not normalised.
+      return normalizeVector(values);
     },
   };
 }
 
 /**
- * Semantic search is on unless GITM_SEMANTIC_SEARCH=off.
+ * Semantic search needs the Vertex service account (GITM_VERTEX_CREDENTIALS)
+ * and is off without it, or with GITM_SEMANTIC_SEARCH=off. The text search
+ * works either way.
  */
 export function createEmbeddingProvider(env = process.env) {
-  if (env.GITM_SEMANTIC_SEARCH === 'off') {
+  if (env.GITM_SEMANTIC_SEARCH === 'off' || !env.GITM_VERTEX_CREDENTIALS) {
     return null;
   }
-  return localEmbeddingProvider({
+  return vertexEmbeddingProvider({
+    keyFile: env.GITM_VERTEX_CREDENTIALS,
+    project: env.GITM_VERTEX_PROJECT || undefined,
+    location: env.GITM_EMBEDDING_LOCATION || undefined,
     model: env.GITM_EMBEDDING_MODEL || undefined,
-    cacheDir: env.GITM_EMBEDDING_CACHE_DIR || undefined,
     minScore: env.GITM_SEARCH_MIN_SCORE
       ? Number(env.GITM_SEARCH_MIN_SCORE)
       : undefined,

@@ -26,9 +26,6 @@ set -eo pipefail
 export NVM_DIR="$HOME/.nvm"
 . "$NVM_DIR/nvm.sh" # nvm.sh is not compatible with `set -u`
 cd "$1"
-# onnxruntime-node (semantic search) would otherwise download its CUDA GPU
-# build, which is useless here and gets the install killed on a small VPS.
-export ONNXRUNTIME_NODE_INSTALL=skip
 npm ci --omit=dev
 if ! pm2 describe cave > /dev/null 2>&1; then
   echo "pm2 process 'cave' not found: start it once on the server with its GITM_* env variables" >&2
