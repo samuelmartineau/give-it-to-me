@@ -30,10 +30,10 @@ export async function setupSearch(
 
   const services = searchServices(db);
   const index = createVectorIndex();
-  for (const { wineId, vector } of await services.getEmbeddings(
+  for (const { wineId, vector, avoidVector } of await services.getEmbeddings(
     provider.model,
   )) {
-    index.set(wineId, vector);
+    index.set(wineId, vector, avoidVector);
   }
 
   const worker = startWorker(

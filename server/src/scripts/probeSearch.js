@@ -12,10 +12,10 @@ if (!provider) {
 }
 const db = getDB({ filename: process.env.GITM_DB_FILE, showLogs: false });
 const index = createVectorIndex();
-for (const { wineId, vector } of await searchServices(db).getEmbeddings(
-  provider.model,
-)) {
-  index.set(wineId, vector);
+for (const { wineId, vector, avoidVector } of await searchServices(
+  db,
+).getEmbeddings(provider.model)) {
+  index.set(wineId, vector, avoidVector);
 }
 const names = Object.fromEntries(
   (await db.allAsync('SELECT id, name FROM wines')).map((w) => [w.id, w.name]),

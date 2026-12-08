@@ -127,6 +127,54 @@ describe('Semantic search', () => {
     ]);
   });
 
+  it('leaves out a wine when the query is what it should be avoided with', async () => {
+    const provider = fakeProvider();
+    const index = createVectorIndex();
+    // Wine 1 goes with lamb and fish should be avoided; wine 2 goes with fish.
+    index.set(
+      1,
+      await provider.embed('agneau poisson'),
+      await provider.embed('poisson'),
+    );
+    index.set(2, await provider.embed('poisson'));
+    const search = createSearcher(provider, index);
+    expect((await search('poisson')).map((r) => r.wineId)).toEqual([2]);
+    expect((await search('agneau')).map((r) => r.wineId)).toEqual([1]);
+  });
+
+  it('embeds what to avoid with, and drops it when the pairing loses it', async () => {
+    const wine = await createWine(db, 'Château test');
+    const provider = fakeProvider();
+    const index = createVectorIndex();
+    const handler = embeddingJobHandler(db, provider, index);
+    await pairingServices(db).savePairing(
+      wine.id,
+      {
+        summary: '',
+        dishes: ['Gigot d’agneau'],
+        cheeses: [],
+        avoid: ['Poisson cru'],
+      },
+      { name: 'fake' },
+    );
+    await handler({ wineId: wine.id });
+    expect(provider.embed.mock.calls.map(([text]) => text)).toEqual([
+      'Château test, Pauillac, vin rouge, 2015\nAccords : Gigot d’agneau',
+      'À éviter avec : Poisson cru',
+    ]);
+    let [stored] = await searchServices(db).getEmbeddings('fake-model');
+    expect(stored.avoidVector).toBeInstanceOf(Float32Array);
+
+    await pairingServices(db).savePairing(
+      wine.id,
+      { summary: '', dishes: ['Gigot d’agneau'], cheeses: [], avoid: [] },
+      { name: 'fake' },
+    );
+    await handler({ wineId: wine.id });
+    [stored] = await searchServices(db).getEmbeddings('fake-model');
+    expect(stored.avoidVector).toBeNull();
+  });
+
   it('ranks wines by meaning and drops unrelated ones', async () => {
     const provider = fakeProvider();
     const index = createVectorIndex();
@@ -264,6 +312,27 @@ describe('Semantic search', () => {
           reason: 'Accord : Gigot d’agneau',
         },
         { wineId: ids['Clos Blanc'], score: 0.81, reason: null },
+      ]);
+    });
+
+    it('never proposes a wine to avoid with what is searched', async () => {
+      await pairingServices(db).savePairing(
+        ids['Clos Blanc'],
+        {
+          summary: '',
+          dishes: ['Poulet rôti'],
+          cheeses: [],
+          avoid: ['Crustacés et fruits de mer'],
+        },
+        { name: 'fake' },
+      );
+      const semantic = async () => [
+        { wineId: ids['Clos Blanc'], score: 0.9 },
+        { wineId: ids['Sancerre Les Monts'], score: 0.8 },
+      ];
+      const res = await get(serverWith(semantic), { q: 'des crustacés' });
+      expect(res.body.related.map((r) => r.wineId)).toEqual([
+        ids['Sancerre Les Monts'],
       ]);
     });
 

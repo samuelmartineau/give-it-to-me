@@ -39,6 +39,13 @@ CREATE TABLE IF NOT EXISTS "wineEmbeddings" (
     "updatedAt" datetime default CURRENT_TIMESTAMP,
     foreign key("wineId") references "wines"("id")
 );
+
+CREATE TABLE IF NOT EXISTS "wineAvoidEmbeddings" (
+    "wineId" integer not null primary key,
+    "model" varchar(255) NOT NULL,
+    "vector" BLOB NOT NULL,
+    foreign key("wineId") references "wines"("id")
+);
 `;
 
 function ensureSchema(db) {
