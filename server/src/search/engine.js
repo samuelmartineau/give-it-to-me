@@ -99,10 +99,6 @@ export const getPairingReason = (pairing, textTokens) => {
   return match ? `Accord : ${match}` : null;
 };
 
-// True when the query names something the wine should not be served with.
-export const isAvoided = (pairing, textTokens) =>
-  !!findMatchingItem(pairing?.avoid ?? [], textTokens);
-
 /**
  * The whole wine search, in one place:
  * 1. the filters of the filters panel;
@@ -189,12 +185,7 @@ export async function searchWines(
         `🔎  "${query.trim()}": ${results.length} semantic result(s) over the threshold, best ${results[0]?.score?.toFixed(3) ?? '-'}`,
       );
       response.related = results
-        .filter(
-          ({ wineId }) =>
-            allowed.has(wineId) &&
-            !found.has(wineId) &&
-            !isAvoided(allowed.get(wineId).pairing, textTokens),
-        )
+        .filter(({ wineId }) => allowed.has(wineId) && !found.has(wineId))
         .slice(0, MAX_RELATED)
         .map(({ wineId, score }) => ({
           wineId,

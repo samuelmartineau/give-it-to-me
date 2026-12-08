@@ -40,12 +40,19 @@ CREATE TABLE IF NOT EXISTS "wineEmbeddings" (
     foreign key("wineId") references "wines"("id")
 );
 
-CREATE TABLE IF NOT EXISTS "wineAvoidEmbeddings" (
-    "wineId" integer not null primary key,
+-- Vectors of a wine's pairing items, by kind ('goesWith': dishes and
+-- cheeses, 'avoid'), all the vectors of a kind one after the other.
+CREATE TABLE IF NOT EXISTS "wineItemEmbeddings" (
+    "wineId" integer not null,
+    "kind" varchar(32) NOT NULL,
     "model" varchar(255) NOT NULL,
-    "vector" BLOB NOT NULL,
+    "vectors" BLOB NOT NULL,
+    primary key("wineId", "kind"),
     foreign key("wineId") references "wines"("id")
 );
+
+-- Replaced by wineItemEmbeddings.
+DROP TABLE IF EXISTS "wineAvoidEmbeddings";
 `;
 
 function ensureSchema(db) {
