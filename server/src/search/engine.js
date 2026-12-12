@@ -1,11 +1,11 @@
 import {
   buildHaystack,
   fuzzyMatch,
-  normalize,
   strictMatch,
   tokenize,
 } from './textMatch.js';
 import { parseQuery } from './queryParser.js';
+import { findPairingItem } from './pairingMatch.js';
 import logger from '../utils/logger.js';
 
 const MAX_RELATED = 12;
@@ -69,33 +69,10 @@ const matchesDetected = (wine, detected) => {
   );
 };
 
-// The first item that shares a word with the query (same first 5 letters,
-// to tolerate plurals and small variations).
-const findMatchingItem = (items, textTokens) => {
-  const tokens = textTokens.filter((token) => token.length >= 4);
-  return items.find((item) =>
-    normalize(item)
-      .split(' ')
-      .some(
-        (word) =>
-          word.length >= 4 &&
-          tokens.some(
-            (token) =>
-              word.startsWith(token.slice(0, 5)) ||
-              token.startsWith(word.slice(0, 5)),
-          ),
-      ),
-  );
-};
-
 // Why a semantic result was proposed: a dish or cheese of its pairing that
-// shares a word with the query.
+// answers the query.
 export const getPairingReason = (pairing, textTokens) => {
-  if (!pairing) return null;
-  const match = findMatchingItem(
-    [...(pairing.dishes ?? []), ...(pairing.cheeses ?? [])],
-    textTokens,
-  );
+  const match = findPairingItem(pairing, textTokens);
   return match ? `Accord : ${match}` : null;
 };
 
@@ -106,7 +83,10 @@ export const getPairingReason = (pairing, textTokens) => {
  * 3. a text match on name, appellation, vintage and source (typo tolerant
  *    when nothing matches exactly). The query taken literally also matches,
  *    so "clos blanc" still finds the red wine named Clos Blanc;
- * 4. the semantic search, for the wines the text did not find.
+ * 4. the wines whose pairing names a dish or cheese of the query ("saumon"),
+ *    or of the family it names ("poisson" for a pavé de sandre), even
+ *    without the semantic search;
+ * 5. the semantic search, for the wines the text did not find.
  *
  * semanticSearch: async (query) => [{ wineId, score }], or null when off.
  */
@@ -175,28 +155,51 @@ export async function searchWines(
     response.approximate = response.wineIds.length > 0;
   }
 
+  const found = new Set(response.wineIds);
+  const allowed = new Map(candidates.map((wine) => [wine.id, wine]));
+  const related = [];
+  if (textTokens.length) {
+    for (const wine of candidates) {
+      if (found.has(wine.id)) continue;
+      const item = findPairingItem(wine.pairing, textTokens);
+      if (item) {
+        related.push({
+          wineId: wine.id,
+          score: null,
+          reason: `Accord : ${item}`,
+        });
+      }
+    }
+  }
+
   if (semanticSearch && parsed.freeText) {
     try {
-      const found = new Set(response.wineIds);
-      const allowed = new Map(candidates.map((wine) => [wine.id, wine]));
       const results = await semanticSearch(query.trim());
       // One line per search, to check the threshold against real queries.
       logger.info(
         `🔎  "${query.trim()}": ${results.length} semantic result(s) over the threshold, best ${results[0]?.score?.toFixed(3) ?? '-'}`,
       );
-      response.related = results
-        .filter(({ wineId }) => allowed.has(wineId) && !found.has(wineId))
-        .slice(0, MAX_RELATED)
-        .map(({ wineId, score }) => ({
+      // The wines whose pairing names the food come first: that is said
+      // outright, when the semantic score is only a closeness.
+      const listed = new Map(related.map((item) => [item.wineId, item]));
+      for (const { wineId, score } of results) {
+        if (listed.has(wineId)) {
+          listed.get(wineId).score = score;
+          continue;
+        }
+        if (!allowed.has(wineId) || found.has(wineId)) continue;
+        related.push({
           wineId,
           score,
           reason: getPairingReason(allowed.get(wineId).pairing, textTokens),
-        }));
+        });
+      }
     } catch (error) {
       response.semantic = 'error';
       response.semanticError = error.message;
     }
   }
+  response.related = related.slice(0, MAX_RELATED);
 
   return response;
 }

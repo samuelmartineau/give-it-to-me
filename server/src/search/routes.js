@@ -15,7 +15,7 @@ const toYear = (value) => {
 
 /**
  * GET /search?q=…&wineTypes=RED&wineFamilies=3&minYear=2010&favorites=true…
- * returns { wineIds, approximate, related: [{ wineId, score, reason }],
+ * returns { wineIds, approximate, related: [{ wineId, score | null, reason }],
  * detected: [{ key, label, wordIndexes }], semantic: 'on' | 'off' | 'error' }.
  */
 function searchRoutes(db, semanticSearch) {

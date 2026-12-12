@@ -11,7 +11,8 @@ export type DetectedFilter = {
 
 export type RelatedWine = {
   wineId: number;
-  score: number;
+  // Null when only the pairing named the food (no semantic search).
+  score: number | null;
   reason: string | null;
 };
 

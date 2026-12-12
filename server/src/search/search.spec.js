@@ -251,7 +251,7 @@ describe('Semantic search', () => {
     const PAIRINGS = {
       'Château Lynch-Bages': ['Gigot d’agneau', 'Entrecôte'],
       'Clos Blanc': ['Poulet rôti'],
-      'Sancerre Les Monts': ['Huîtres'],
+      'Sancerre Les Monts': ['Huîtres', 'Pavé de sandre au beurre blanc'],
       'Côte-Rôtie Brune': ['Civet de lièvre'],
     };
     const TYPES = { 'Clos Blanc': 'RED', 'Sancerre Les Monts': 'WHITE' };
@@ -349,6 +349,76 @@ describe('Semantic search', () => {
           reason: 'Accord : Gigot d’agneau',
         },
         { wineId: ids['Clos Blanc'], score: 0.81, reason: null },
+      ]);
+    });
+
+    it('finds the wines whose pairing names the food, without semantic search', async () => {
+      const server = serverWith(null);
+      let res = await get(server, { q: 'sandre' });
+      expect(res.body).toMatchObject({
+        wineIds: [],
+        semantic: 'off',
+        related: [
+          {
+            wineId: ids['Sancerre Les Monts'],
+            score: null,
+            reason: 'Accord : Pavé de sandre au beurre blanc',
+          },
+        ],
+      });
+      // "poisson" knows a sandre is a fish, "fruits de mer" that oysters
+      // are seafood.
+      res = await get(server, { q: 'poisson' });
+      expect(res.body.related).toEqual([
+        {
+          wineId: ids['Sancerre Les Monts'],
+          score: null,
+          reason: 'Accord : Pavé de sandre au beurre blanc',
+        },
+      ]);
+      res = await get(server, { q: 'un vin pour des fruits de mer' });
+      expect(res.body.related).toEqual([
+        {
+          wineId: ids['Sancerre Les Monts'],
+          score: null,
+          reason: 'Accord : Huîtres',
+        },
+      ]);
+      // Filters read from the query still apply.
+      res = await get(server, { q: 'rouge poisson' });
+      expect(res.body.related).toEqual([]);
+    });
+
+    it('never proposes a wine for what it should be avoided with', async () => {
+      await pairingServices(db).savePairing(
+        ids['Clos Blanc'],
+        {
+          summary: '',
+          dishes: ['Poulet rôti'],
+          cheeses: [],
+          avoid: ['Poissons'],
+        },
+        { name: 'fake' },
+      );
+      const res = await get(serverWith(null), { q: 'poisson' });
+      expect(res.body.related.map(({ wineId }) => wineId)).toEqual([
+        ids['Sancerre Les Monts'],
+      ]);
+    });
+
+    it('lists the wines the pairing names before the other semantic ones', async () => {
+      const semantic = jest.fn(async () => [
+        { wineId: ids['Clos Blanc'], score: 0.7 },
+        { wineId: ids['Sancerre Les Monts'], score: 0.65 },
+      ]);
+      const res = await get(serverWith(semantic), { q: 'poisson' });
+      expect(res.body.related).toEqual([
+        {
+          wineId: ids['Sancerre Les Monts'],
+          score: 0.65,
+          reason: 'Accord : Pavé de sandre au beurre blanc',
+        },
+        { wineId: ids['Clos Blanc'], score: 0.7, reason: null },
       ]);
     });
 
